@@ -44,3 +44,65 @@ func TestRepositoryNameRejectsInvalidNames(t *testing.T) {
 		}
 	}
 }
+
+func TestOrgNameNormalizesValidOrgs(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{input: "Example-Org", want: "example-org"},
+		{input: "  EXAMPLE_ORG.1  ", want: "example_org.1"},
+		{input: "org123", want: "org123"},
+	}
+	for _, tc := range cases {
+		got, err := OrgName(tc.input)
+		if err != nil {
+			t.Fatalf("OrgName(%q) error = %v", tc.input, err)
+		}
+		if got != tc.want {
+			t.Fatalf("OrgName(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestOrgNameRejectsInvalidOrgs(t *testing.T) {
+	t.Parallel()
+
+	invalid := []string{
+		"",
+		"   ",
+		"example/org",
+		"example\\org",
+		"example org",
+		"example\torg",
+		".",
+		"..",
+		"example?org=1",
+		"example#frag",
+		"example%2forg",
+		"user@example",
+		"example:8080",
+	}
+	for _, input := range invalid {
+		if got, err := OrgName(input); err == nil {
+			t.Fatalf("OrgName(%q) = %q, error = nil", input, got)
+		}
+	}
+}
+
+func TestOrgScopeIDFormatsCanonicalScope(t *testing.T) {
+	t.Parallel()
+
+	got, err := OrgScopeID(" Example-Org ")
+	if err != nil {
+		t.Fatalf("OrgScopeID() error = %v", err)
+	}
+	if want := "oci-registry://ghcr.io/example-org"; got != want {
+		t.Fatalf("OrgScopeID() = %q, want %q", got, want)
+	}
+	if _, err := OrgScopeID("bad/org"); err == nil {
+		t.Fatal("OrgScopeID(bad/org) error = nil")
+	}
+}

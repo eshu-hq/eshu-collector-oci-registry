@@ -156,6 +156,77 @@ func TestNewDistributionClientPropagatesTokenFailures(t *testing.T) {
 	}
 }
 
+// TestNewDistributionClientExchangesBearerTokenViaXAccessToken proves a
+// configured BearerToken exchanges against ghcr.io/token using standard GitHub
+// x-access-token basic auth when Username and Password are empty, while
+// preserving explicit Username/Password credentials when set.
+func TestNewDistributionClientExchangesBearerTokenViaXAccessToken(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bearer token only", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubTokenTransport{token: "minted-pull-token"}
+		client, err := NewDistributionClient(context.Background(), Config{
+			Repository:  "Example-Org/Service",
+			BearerToken: "  ghs_synthetic_host_token  ",
+			Client:      &http.Client{Transport: stub},
+		})
+		if err != nil {
+			t.Fatalf("NewDistributionClient() error = %v", err)
+		}
+		if stub.tokenCalls != 1 {
+			t.Fatalf("tokenCalls = %d, want 1", stub.tokenCalls)
+		}
+		if stub.sawUser != tokenExchangeUsername || stub.sawPass != "ghs_synthetic_host_token" {
+			t.Fatalf("token BasicAuth = %q/%q, want %q/%q", stub.sawUser, stub.sawPass, tokenExchangeUsername, "ghs_synthetic_host_token")
+		}
+		if want := "repository:example-org/service:pull"; stub.sawScope != want {
+			t.Fatalf("scope = %q, want %q", stub.sawScope, want)
+		}
+		if err := client.Ping(context.Background()); err != nil {
+			t.Fatalf("Ping() error = %v", err)
+		}
+		if want := "Bearer minted-pull-token"; stub.sawAuth != want {
+			t.Fatalf("registry Authorization = %q, want %q", stub.sawAuth, want)
+		}
+	})
+
+	t.Run("explicit username and password win over bearer token", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubTokenTransport{token: "minted-basic-token"}
+		if _, err := NewDistributionClient(context.Background(), Config{
+			Repository:  "example-org/service",
+			Username:    "explicit-user",
+			Password:    "explicit-pass",
+			BearerToken: "ignored-bearer-token",
+			Client:      &http.Client{Transport: stub},
+		}); err != nil {
+			t.Fatalf("NewDistributionClient() error = %v", err)
+		}
+		if stub.sawUser != "explicit-user" || stub.sawPass != "explicit-pass" {
+			t.Fatalf("token BasicAuth = %q/%q, want explicit-user/explicit-pass", stub.sawUser, stub.sawPass)
+		}
+	})
+
+	t.Run("password without username defaults to x-access-token", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubTokenTransport{token: "minted-password-token"}
+		if _, err := NewDistributionClient(context.Background(), Config{
+			Repository: "example-org/service",
+			Password:   "ghp_synthetic_password_only",
+			Client:     &http.Client{Transport: stub},
+		}); err != nil {
+			t.Fatalf("NewDistributionClient() error = %v", err)
+		}
+		if stub.sawUser != tokenExchangeUsername || stub.sawPass != "ghp_synthetic_password_only" {
+			t.Fatalf("token BasicAuth = %q/%q, want %q/%q", stub.sawUser, stub.sawPass, tokenExchangeUsername, "ghp_synthetic_password_only")
+		}
+	})
+}
+
 // TestRepositoryIdentityRejectsInvalidRepository covers the identity error
 // passthrough when normalization fails.
 func TestRepositoryIdentityRejectsInvalidRepository(t *testing.T) {

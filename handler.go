@@ -91,6 +91,12 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 	claim := request.Claim
 	target, configLimits, err := resolveTarget(request.Config, claim.Scope.ID, h.getenv)
 	if err != nil {
+		var regErr regfail.RegistryFailure
+		if errors.As(err, &regErr) {
+			failure := classifyFailure(ctx, err)
+			h.logFailure(claim, failure.Class, failure.Operation, failure.HTTPStatus)
+			return failureResult(claim, started, failure, 0), nil
+		}
 		h.logConfigFailure(claim, err)
 		return budgetResult(claim, started, FailureInvalidConfig), nil
 	}

@@ -158,13 +158,13 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 			wantErr: "references cannot be configured",
 		},
 		{
-			name: "discovery rejects non-ecr provider",
+			name: "discovery rejects unsupported provider",
 			target: TargetConfig{
-				Provider:             oci.ProviderGHCR,
-				Registry:             "ghcr.io",
+				Provider:             oci.ProviderDockerHub,
+				Registry:             "registry-1.docker.io",
 				DiscoverRepositories: true,
 			},
-			wantErr: "only supported for ecr",
+			wantErr: "only supported for ecr and ghcr",
 		},
 		{
 			name: "discovery rejects non-blank repository when forced",

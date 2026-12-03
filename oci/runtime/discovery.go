@@ -237,6 +237,7 @@ func (s *Source) scanDiscoveredRepository(
 	}
 	repoTarget := target
 	repoTarget.Repository = repository
+	repoTarget.Org = ""
 	repoTarget.DiscoverRepositories = false
 	repoTarget.ScopeIDOverride = scopeID
 
@@ -302,12 +303,16 @@ func normalizeDiscoveredRepositories(raw []string, limit int, truncated bool) ([
 func (s *Source) discoveryGeneration(target TargetConfig, observedAt time.Time, repositories []string, generationID string) Generation {
 	generationID = strings.TrimSpace(generationID)
 	if generationID == "" {
-		fingerprint := stableid.StableID("OCIRegistryGeneration", map[string]any{
+		input := map[string]any{
 			"provider":     string(target.Provider),
 			"registry":     oci.NormalizeRegistry(target.Registry),
 			"repositories": repositories,
 			"observed":     observedAt.UTC().Format(time.RFC3339Nano),
-		})
+		}
+		if target.Org != "" {
+			input["org"] = target.Org
+		}
+		fingerprint := stableid.StableID("OCIRegistryGeneration", input)
 		generationID = "oci-registry:" + fingerprint
 	}
 	return Generation{
