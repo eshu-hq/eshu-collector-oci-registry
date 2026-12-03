@@ -9,7 +9,7 @@
 set -euo pipefail
 : "${COMPONENT_HOME:?COMPONENT_HOME is not set: no grants recorded}"
 eshu="${ESHU:-eshu}"
-version="${1:-0.1.0}"
+version="${1:-0.2.0}"
 lifetime="${2:-2160h}"
 for kind in \
   oci_registry.repository oci_registry.image_tag_observation \

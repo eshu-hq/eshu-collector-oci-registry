@@ -8,7 +8,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -19,7 +19,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -30,7 +30,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -41,7 +41,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -52,7 +52,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -63,7 +63,7 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   {
     "expires_at": "2027-10-01T00:00:00Z",
@@ -74,6 +74,6 @@
       "1.0.0"
     ],
     "scope": "oci_registry",
-    "version": "0.1.0"
+    "version": "0.2.0"
   }
 ]
