@@ -5,7 +5,9 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -263,4 +265,163 @@ func TestHandleECRClaimDeadlineMidDiscovery(t *testing.T) {
 			t.Fatalf("ValidateResult() error = %v", err)
 		}
 	})
+}
+
+type multiRepoSharedDigestClient struct {
+	tagsByRepo      map[string][]string
+	manifestsByRepo map[string]map[string]distribution.ManifestResponse
+}
+
+func (c *multiRepoSharedDigestClient) Ping(context.Context) error { return nil }
+
+func (c *multiRepoSharedDigestClient) ListTags(_ context.Context, repo string, _ int) (distribution.TagListResponse, error) {
+	return distribution.TagListResponse{Tags: append([]string(nil), c.tagsByRepo[repo]...), Complete: true}, nil
+}
+
+func (c *multiRepoSharedDigestClient) GetManifest(_ context.Context, repo, ref string) (distribution.ManifestResponse, error) {
+	return c.manifestsByRepo[repo][ref], nil
+}
+
+func (c *multiRepoSharedDigestClient) GetBlob(context.Context, string, string) (distribution.BlobResponse, error) {
+	return distribution.BlobResponse{}, nil
+}
+
+func (c *multiRepoSharedDigestClient) ListReferrers(context.Context, string, string) (distribution.ReferrersResponse, error) {
+	return distribution.ReferrersResponse{}, nil
+}
+
+func ecrTestManifest(t *testing.T, digest, configDigest string, layers []map[string]any) distribution.ManifestResponse {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"schemaVersion": 2,
+		"mediaType":     oci.MediaTypeOCIImageManifest,
+		"config": map[string]any{
+			"mediaType": "application/vnd.oci.image.config.v1+json",
+			"digest":    configDigest,
+			"size":      256,
+		},
+		"layers": layers,
+	})
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	return distribution.ManifestResponse{
+		Digest:    digest,
+		MediaType: oci.MediaTypeOCIImageManifest,
+		Body:      body,
+		SizeBytes: int64(len(body)),
+	}
+}
+
+func TestHandleECRDiscoveryDeduplicatesSharedDigestsPerRepo(t *testing.T) {
+	t.Parallel()
+
+	const (
+		digestShared  = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+		digestAlt     = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+		sharedLayer   = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+		emptyLayer    = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+		configDigest1 = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+		configDigest2 = "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+	)
+
+	manifestShared := ecrTestManifest(t, digestShared, configDigest1, []map[string]any{
+		{
+			"mediaType":   "application/vnd.oci.image.layer.v1.tar+gzip",
+			"digest":      sharedLayer,
+			"size":        1024,
+			"annotations": map[string]string{"org.opencontainers.image.title": "shared-v1"},
+		},
+	})
+	manifestAlt := ecrTestManifest(t, digestAlt, configDigest2, []map[string]any{
+		{
+			"mediaType":   "application/vnd.docker.image.rootfs.diff.tar.gzip",
+			"digest":      sharedLayer,
+			"size":        2048,
+			"annotations": map[string]string{"org.opencontainers.image.title": "shared-v2"},
+		},
+		{
+			"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+			"digest":    emptyLayer,
+			"size":      32,
+		},
+		{
+			"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+			"digest":    emptyLayer,
+			"size":      32,
+		},
+	})
+
+	client := &multiRepoSharedDigestClient{
+		tagsByRepo: map[string][]string{
+			"team/api":    {"v1.0.0", "latest", "v2.0.0"},
+			"team/worker": {"latest"},
+		},
+		manifestsByRepo: map[string]map[string]distribution.ManifestResponse{
+			"team/api": {
+				"latest": manifestShared,
+				"v1.0.0": manifestShared,
+				"v2.0.0": manifestAlt,
+			},
+			"team/worker": {
+				"latest": manifestShared,
+			},
+		},
+	}
+
+	h := Handler{
+		Now: func() time.Time { return parityObservedAt },
+		NewClient: runtime.ClientFactoryFunc(func(context.Context, runtime.TargetConfig) (runtime.RegistryClient, error) {
+			return client, nil
+		}),
+		Discoverer: runtime.RepositoryDiscovererFunc(func(context.Context, runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+			return runtime.RepositoryDiscovery{
+				Repositories: []string{"team/api", "team/worker"},
+				Client:       client,
+			}, nil
+		}),
+	}
+	res, err := h.Handle(context.Background(), Request{
+		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+		Claim:           ecrDiscoveryClaim(),
+		Contract:        Contract(),
+		Config:          ecrDiscoveryConfig(),
+	})
+	if err != nil {
+		t.Fatalf("Handle() error = %v", err)
+	}
+	if res.State != sdk.ResultComplete {
+		t.Fatalf("State = %q, want %q", res.State, sdk.ResultComplete)
+	}
+	report, err := sdk.NewValidator(Contract()).ValidateResult(res)
+	if err != nil {
+		t.Fatalf("ValidateResult() error = %v", err)
+	}
+	if report.DuplicateCount != 0 {
+		t.Fatalf("ValidateResult() DuplicateCount = %d, want 0", report.DuplicateCount)
+	}
+
+	var manifestKeys []string
+	var apiTags []string
+	for _, fact := range res.Facts {
+		switch fact.Kind {
+		case oci.FactKindManifest:
+			manifestKeys = append(manifestKeys, fact.StableKey)
+		case oci.FactKindTagObservation:
+			if fact.Payload["repository"] == "team/api" {
+				apiTags = append(apiTags, fact.Payload["tag"].(string))
+			}
+		}
+	}
+	wantManifestKeys := []string{
+		"oci-descriptor://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api@" + digestShared,
+		"oci-descriptor://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api@" + digestAlt,
+		"oci-descriptor://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/worker@" + digestShared,
+	}
+	if !slices.Equal(manifestKeys, wantManifestKeys) {
+		t.Fatalf("manifest stable keys = %v, want %v", manifestKeys, wantManifestKeys)
+	}
+	if !slices.Equal(apiTags, []string{"latest", "v1.0.0", "v2.0.0"}) {
+		t.Fatalf("team/api tag observations = %v, want [latest v1.0.0 v2.0.0]", apiTags)
+	}
 }

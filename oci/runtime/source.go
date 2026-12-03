@@ -186,6 +186,17 @@ func (s *Source) buildFacts(
 ) ([]sdk.Fact, []ociReferenceDigest, error) {
 	facts := make([]sdk.Fact, 0, 1+(len(references)*4))
 	refDigests := make([]ociReferenceDigest, 0, len(references))
+	seenManifests := make(map[string]struct{}, len(references))
+	seenDescriptors := make(map[string]struct{})
+	seenWarnings := make(map[string]struct{})
+	seenReferrers := make(map[string]struct{})
+	appendUnique := func(seen map[string]struct{}, fact sdk.Fact) {
+		if _, dup := seen[fact.StableKey]; dup {
+			return
+		}
+		seen[fact.StableKey] = struct{}{}
+		facts = append(facts, fact)
+	}
 	repositoryFact, err := oci.NewRepositoryEnvelope(oci.RepositoryObservation{
 		Identity:            target.identity(),
 		ScopeID:             target.ScopeIDOverride,
@@ -217,34 +228,20 @@ func (s *Source) buildFacts(
 			if warningErr != nil {
 				return nil, nil, warningErr
 			}
-			facts = append(facts, warning)
+			appendUnique(seenWarnings, warning)
 			refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digestWarning: oci.WarningMissingManifestDigest})
 			continue
 		}
-		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: digest, digestWarning: digestWarning})
+		normalizedDigest := strings.ToLower(strings.TrimSpace(digest))
+		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: normalizedDigest, digestWarning: digestWarning})
 		if digestWarning != "" {
 			warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, digestWarning, reference, digest)
 			if warningErr != nil {
 				return nil, nil, warningErr
 			}
-			facts = append(facts, warning)
+			appendUnique(seenWarnings, warning)
 		}
 
-		descriptor := oci.Descriptor{Digest: digest, MediaType: mediaType, SizeBytes: manifest.SizeBytes}
-		configLabels, configWarnings, err := s.configProvenanceLabels(
-			ctx,
-			client,
-			target,
-			collectorInstanceID,
-			generationID,
-			observedAt,
-			parsed.Config,
-		)
-		if err != nil {
-			return nil, nil, err
-		}
-		parsed.ConfigLabels = configLabels
-		facts = append(facts, configWarnings...)
 		tagFact, err := oci.NewTagObservationEnvelope(oci.TagObservation{
 			Repository:          target.identity(),
 			ScopeID:             target.ScopeIDOverride,
@@ -262,7 +259,34 @@ func (s *Source) buildFacts(
 		}
 		facts = append(facts, tagFact)
 
-		factsForManifest, err := s.manifestFacts(target, collectorInstanceID, generationID, observedAt, reference, descriptor, parsed)
+		// Multiple tags in the same repository often resolve to the same digest.
+		// Emit every tag observation above, but emit digest-addressed manifest,
+		// index, descriptor, and referrer facts once per repository scan so
+		// stable keys never collide on differing source_tag values.
+		if _, seen := seenManifests[normalizedDigest]; seen {
+			continue
+		}
+		seenManifests[normalizedDigest] = struct{}{}
+
+		descriptor := oci.Descriptor{Digest: digest, MediaType: mediaType, SizeBytes: manifest.SizeBytes}
+		configLabels, configWarnings, err := s.configProvenanceLabels(
+			ctx,
+			client,
+			target,
+			collectorInstanceID,
+			generationID,
+			observedAt,
+			parsed.Config,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		parsed.ConfigLabels = configLabels
+		for _, warning := range configWarnings {
+			appendUnique(seenWarnings, warning)
+		}
+
+		factsForManifest, err := s.manifestFacts(target, collectorInstanceID, generationID, observedAt, reference, descriptor, parsed, seenDescriptors)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -271,7 +295,13 @@ func (s *Source) buildFacts(
 		if err != nil {
 			return nil, nil, err
 		}
-		facts = append(facts, referrerFacts...)
+		for _, fact := range referrerFacts {
+			if fact.Kind == oci.FactKindWarning {
+				appendUnique(seenWarnings, fact)
+				continue
+			}
+			appendUnique(seenReferrers, fact)
+		}
 	}
 	return facts, refDigests, nil
 }
@@ -284,6 +314,7 @@ func (s *Source) manifestFacts(
 	sourceTag string,
 	descriptor oci.Descriptor,
 	parsed parsedManifest,
+	seenDescriptors map[string]struct{},
 ) ([]sdk.Fact, error) {
 	switch mediaFamily(descriptor.MediaType) {
 	case "image_index":
@@ -320,7 +351,11 @@ func (s *Source) manifestFacts(
 		}
 		facts = append(facts, manifestFact)
 		for _, child := range append([]oci.Descriptor{parsed.Config}, parsed.Layers...) {
-			if strings.TrimSpace(child.Digest) == "" {
+			normalizedChildDigest := strings.ToLower(strings.TrimSpace(child.Digest))
+			if normalizedChildDigest == "" {
+				continue
+			}
+			if _, seen := seenDescriptors[normalizedChildDigest]; seen {
 				continue
 			}
 			childFact, err := oci.NewDescriptorEnvelope(oci.DescriptorObservation{
@@ -336,6 +371,7 @@ func (s *Source) manifestFacts(
 			if err != nil {
 				return nil, err
 			}
+			seenDescriptors[normalizedChildDigest] = struct{}{}
 			facts = append(facts, childFact)
 		}
 		return facts, nil
