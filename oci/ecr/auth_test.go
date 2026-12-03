@@ -82,9 +82,9 @@ func TestGetDistributionCredentialsRequiresAuthorizationData(t *testing.T) {
 func TestSafeAuthorizationErrorDoesNotLeakRequestDetails(t *testing.T) {
 	t.Parallel()
 
-	err := safeAuthorizationError(errors.New("POST https://api.ecr.us-east-1.amazonaws.com secret account details"))
+	err := safeAWSError(context.Background(), "ecr", "get_authorization_token", errors.New("POST https://api.ecr.us-east-1.amazonaws.com secret account details"))
 	if err == nil {
-		t.Fatal("safeAuthorizationError() = nil")
+		t.Fatal("safeAWSError() = nil")
 	}
 	for _, leaked := range []string{"https://api.ecr.us-east-1.amazonaws.com", "secret account"} {
 		if strings.Contains(err.Error(), leaked) {
@@ -96,21 +96,21 @@ func TestSafeAuthorizationErrorDoesNotLeakRequestDetails(t *testing.T) {
 func TestSafeAuthorizationErrorPreservesContext(t *testing.T) {
 	t.Parallel()
 
-	if !errors.Is(safeAuthorizationError(context.DeadlineExceeded), context.DeadlineExceeded) {
-		t.Fatal("safeAuthorizationError(context.DeadlineExceeded) did not preserve context error")
+	if !errors.Is(safeAWSError(context.Background(), "ecr", "get_authorization_token", context.DeadlineExceeded), context.DeadlineExceeded) {
+		t.Fatal("safeAWSError(context.DeadlineExceeded) did not preserve context error")
 	}
 }
 
 func TestSafeAuthorizationErrorKeepsAPICode(t *testing.T) {
 	t.Parallel()
 
-	err := safeAuthorizationError(&smithy.GenericAPIError{
+	err := safeAWSError(context.Background(), "ecr", "get_authorization_token", &smithy.GenericAPIError{
 		Code:    "AccessDeniedException",
 		Message: "nope",
 		Fault:   smithy.FaultClient,
 	})
 	if err == nil || !strings.Contains(err.Error(), "AccessDeniedException") {
-		t.Fatalf("safeAuthorizationError() = %v, want API code", err)
+		t.Fatalf("safeAWSError() = %v, want API code", err)
 	}
 }
 

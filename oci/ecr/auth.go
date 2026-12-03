@@ -59,7 +59,3 @@ func GetDistributionCredentials(
 		ProxyEndpoint: strings.TrimRight(awsv2.ToString(data.ProxyEndpoint), "/"),
 	}, nil
 }
-
-func safeAuthorizationError(err error) error {
-	return safeAWSError(context.Background(), "ecr", "get_authorization_token", err)
-}

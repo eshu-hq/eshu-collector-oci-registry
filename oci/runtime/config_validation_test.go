@@ -70,7 +70,7 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("valid ecr target accepts matching region case-insensitively", func(t *testing.T) {
+	t.Run("valid ecr target normalizes matching region to lowercase", func(t *testing.T) {
 		t.Parallel()
 		got, err := (TargetConfig{
 			Provider:   oci.ProviderECR,
@@ -81,8 +81,8 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Validate() error = %v", err)
 		}
-		if got.Region != "US-EAST-1" {
-			t.Fatalf("Region = %q, want US-EAST-1", got.Region)
+		if got.Region != "us-east-1" {
+			t.Fatalf("Region = %q, want us-east-1", got.Region)
 		}
 	})
 

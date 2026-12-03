@@ -143,12 +143,12 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		return TargetConfig{}, fmt.Errorf("registry is required")
 	}
 	repository := strings.Trim(strings.TrimSpace(t.Repository), "/")
-	region := strings.TrimSpace(t.Region)
+	region := strings.ToLower(strings.TrimSpace(t.Region))
 	registryID := strings.TrimSpace(t.RegistryID)
 	discover := t.DiscoverRepositories || (provider == oci.ProviderECR && repository == "")
 
 	hostAccount, hostRegion, hasPrivateECRHost := ecrPrivateHostParts(registry)
-	if provider == oci.ProviderECR && hasPrivateECRHost && region != "" && hostRegion != strings.ToLower(region) {
+	if provider == oci.ProviderECR && hasPrivateECRHost && region != "" && hostRegion != region {
 		return TargetConfig{}, fmt.Errorf("region %q does not match ecr registry host region %q", region, hostRegion)
 	}
 
