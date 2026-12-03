@@ -195,6 +195,7 @@ func initialPackagesURL(baseURL *url.URL, org string) url.URL {
 	requestURL := *baseURL
 	basePath := strings.TrimRight(requestURL.Path, "/")
 	requestURL.Path = basePath + "/orgs/" + url.PathEscape(org) + "/packages"
+	requestURL.RawPath = ""
 	query := url.Values{}
 	query.Set("package_type", "container")
 	query.Set("per_page", strconv.Itoa(discoverPageSize))
