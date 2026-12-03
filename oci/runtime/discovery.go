@@ -285,7 +285,7 @@ func (s *Source) scanDiscoveredRepository(
 func normalizeDiscoveredRepositories(raw []string, limit int, truncated bool) ([]string, bool) {
 	repos := make([]string, 0, len(raw))
 	for _, repo := range raw {
-		trimmed := strings.Trim(strings.TrimSpace(repo), "/")
+		trimmed := strings.ToLower(strings.Trim(strings.TrimSpace(repo), "/"))
 		if trimmed != "" {
 			repos = append(repos, trimmed)
 		}

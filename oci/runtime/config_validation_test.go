@@ -70,6 +70,22 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("valid ecr target accepts matching region case-insensitively", func(t *testing.T) {
+		t.Parallel()
+		got, err := (TargetConfig{
+			Provider:   oci.ProviderECR,
+			Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+			Repository: "team/api",
+			Region:     "US-EAST-1",
+		}).Validate()
+		if err != nil {
+			t.Fatalf("Validate() error = %v", err)
+		}
+		if got.Region != "US-EAST-1" {
+			t.Fatalf("Region = %q, want US-EAST-1", got.Region)
+		}
+	})
+
 	cases := []struct {
 		name    string
 		target  TargetConfig
@@ -111,6 +127,25 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 				Region:     "us-east-1",
 			},
 			wantErr: "registry_id does not match",
+		},
+		{
+			name: "discovery rejects mismatched region",
+			target: TargetConfig{
+				Provider: oci.ProviderECR,
+				Registry: "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+				Region:   "us-west-2",
+			},
+			wantErr: "does not match ecr registry host region",
+		},
+		{
+			name: "single-repo ecr rejects mismatched region",
+			target: TargetConfig{
+				Provider:   oci.ProviderECR,
+				Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+				Repository: "team/api",
+				Region:     "eu-west-1",
+			},
+			wantErr: "does not match ecr registry host region",
 		},
 		{
 			name: "discovery rejects references",

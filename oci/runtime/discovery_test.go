@@ -113,7 +113,7 @@ func TestSourceScanClaimDiscoveryMultiRepoDeterministicAndConcurrent(t *testing.
 		Body:      parityManifestBody(t),
 		SizeBytes: 512,
 	}
-	repos := []string{"team/z-app", "team/empty-repo", "team/a-app", "team/trunc-repo", "team/m-app"}
+	repos := []string{"team/z-app", "team/empty-repo", "Team/A-App", "team/a-app", "team/trunc-repo", "team/m-app"}
 
 	runScan := func() (ScanResult, *multiRepoStubClient) {
 		client := &multiRepoStubClient{
@@ -170,10 +170,16 @@ func TestSourceScanClaimDiscoveryMultiRepoDeterministicAndConcurrent(t *testing.
 	}
 
 	first, client := runScan()
-	second, _ := runScan()
+	second, client2 := runScan()
 
 	if client.pingCalls != 1 {
 		t.Fatalf("shared client Ping calls = %d, want 1", client.pingCalls)
+	}
+	if got := client.maxInFlight.Load(); got < 1 || got > discoveryWorkerConcurrency {
+		t.Fatalf("first scan maxInFlight = %d, want in [1, %d]", got, discoveryWorkerConcurrency)
+	}
+	if got := client2.maxInFlight.Load(); got < 1 || got > discoveryWorkerConcurrency {
+		t.Fatalf("second scan maxInFlight = %d, want in [1, %d]", got, discoveryWorkerConcurrency)
 	}
 	if first.ScopeID != claimScope {
 		t.Fatalf("ScopeID = %q, want %q", first.ScopeID, claimScope)

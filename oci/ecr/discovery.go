@@ -53,7 +53,10 @@ func DiscoverRepositories(
 
 	for page := 0; page < maxDescribeRepositoriesPages; page++ {
 		remaining := limit - len(repos)
-		pageSize := int32(min(remaining+1, maxDescribeRepositoriesPageSize))
+		pageSize := int32(maxDescribeRepositoriesPageSize)
+		if remaining > 0 && remaining < maxDescribeRepositoriesPageSize {
+			pageSize = int32(remaining + 1) // #nosec G115 -- remaining is bounded to [1, maxDescribeRepositoriesPageSize-1]
+		}
 		input := &ecr.DescribeRepositoriesInput{
 			MaxResults: awsv2.Int32(pageSize),
 			NextToken:  nextToken,

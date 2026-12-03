@@ -5,11 +5,13 @@ package collector
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
@@ -139,4 +141,126 @@ func TestHandleMapsDiscoveryAuthDenialToTerminalAuthDenied(t *testing.T) {
 	if res.State != sdk.ResultTerminal || res.Statuses[0].FailureClass != regfail.RegistryFailureAuthDenied {
 		t.Fatalf("result = state:%q statuses:%+v, want terminal auth_denied", res.State, res.Statuses)
 	}
+}
+
+type deadlineBlockingECRClient struct {
+	runtime.RegistryClient
+}
+
+func (c deadlineBlockingECRClient) ListTags(ctx context.Context, _ string, _ int) (distribution.TagListResponse, error) {
+	<-ctx.Done()
+	return distribution.TagListResponse{Complete: true}, nil
+}
+
+func TestHandleECRClaimDeadlineMidDiscovery(t *testing.T) {
+	t.Parallel()
+
+	t.Run("deadline between discovered repos returns retryable claim_deadline_exceeded", func(t *testing.T) {
+		t.Parallel()
+		claim := ecrDiscoveryClaim()
+		claim.Deadline = parityObservedAt.Add(30 * time.Millisecond).UTC()
+		client := deadlineBlockingECRClient{RegistryClient: fullHandlerClient(t)}
+
+		h := Handler{
+			Now: func() time.Time { return parityObservedAt },
+			NewClient: runtime.ClientFactoryFunc(func(context.Context, runtime.TargetConfig) (runtime.RegistryClient, error) {
+				return client, nil
+			}),
+			Discoverer: runtime.RepositoryDiscovererFunc(func(context.Context, runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+				return runtime.RepositoryDiscovery{
+					Repositories: []string{"team/r1", "team/r2", "team/r3", "team/r4", "team/r5", "team/r6"},
+					Client:       client,
+				}, nil
+			}),
+		}
+		res, err := h.Handle(context.Background(), Request{
+			ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+			Claim:           claim,
+			Contract:        Contract(),
+			Config:          ecrDiscoveryConfig(),
+		})
+		if err != nil {
+			t.Fatalf("Handle() error = %v", err)
+		}
+		if res.State != sdk.ResultRetryable || res.Statuses[0].FailureClass != FailureClaimDeadline {
+			t.Fatalf("result = state:%q statuses:%+v, want retryable %q", res.State, res.Statuses, FailureClaimDeadline)
+		}
+		if len(res.Facts) != 0 {
+			t.Fatalf("retryable deadline result carried %d facts, want 0", len(res.Facts))
+		}
+		if _, err := sdk.NewValidator(Contract()).ValidateResult(res); err != nil {
+			t.Fatalf("ValidateResult() error = %v", err)
+		}
+	})
+
+	t.Run("deadline during DiscoverRepositories returns retryable claim_deadline_exceeded", func(t *testing.T) {
+		t.Parallel()
+		claim := ecrDiscoveryClaim()
+		claim.Deadline = parityObservedAt.Add(30 * time.Millisecond).UTC()
+
+		h := Handler{
+			Now: func() time.Time { return parityObservedAt },
+			NewClient: runtime.ClientFactoryFunc(func(context.Context, runtime.TargetConfig) (runtime.RegistryClient, error) {
+				return fullHandlerClient(t), nil
+			}),
+			Discoverer: runtime.RepositoryDiscovererFunc(func(ctx context.Context, _ runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+				<-ctx.Done()
+				return runtime.RepositoryDiscovery{}, fmt.Errorf("assume ecr role: %w", ctx.Err())
+			}),
+		}
+		res, err := h.Handle(context.Background(), Request{
+			ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+			Claim:           claim,
+			Contract:        Contract(),
+			Config:          ecrDiscoveryConfig(),
+		})
+		if err != nil {
+			t.Fatalf("Handle() error = %v", err)
+		}
+		if res.State != sdk.ResultRetryable || res.Statuses[0].FailureClass != FailureClaimDeadline {
+			t.Fatalf("result = state:%q statuses:%+v, want retryable %q", res.State, res.Statuses, FailureClaimDeadline)
+		}
+		if len(res.Facts) != 0 {
+			t.Fatalf("retryable deadline result carried %d facts, want 0", len(res.Facts))
+		}
+		if _, err := sdk.NewValidator(Contract()).ValidateResult(res); err != nil {
+			t.Fatalf("ValidateResult() error = %v", err)
+		}
+	})
+
+	t.Run("genuine terminal AccessDenied stays terminal even at claim deadline", func(t *testing.T) {
+		t.Parallel()
+		claim := ecrDiscoveryClaim()
+		claim.Deadline = parityObservedAt.Add(30 * time.Millisecond).UTC()
+
+		h := Handler{
+			Now: func() time.Time { return parityObservedAt },
+			NewClient: runtime.ClientFactoryFunc(func(context.Context, runtime.TargetConfig) (runtime.RegistryClient, error) {
+				return fullHandlerClient(t), nil
+			}),
+			Discoverer: runtime.RepositoryDiscovererFunc(func(ctx context.Context, _ runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+				<-ctx.Done()
+				return runtime.RepositoryDiscovery{}, regfail.RegistryFailure{
+					Class:   regfail.RegistryFailureAuthDenied,
+					Message: "aws sts api error code=AccessDenied fault=client",
+					Details: "provider=ecr operation=assume_role",
+				}
+			}),
+		}
+		res, err := h.Handle(context.Background(), Request{
+			ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+			Claim:           claim,
+			Contract:        Contract(),
+			Config:          ecrDiscoveryConfig(),
+		})
+		if err != nil {
+			t.Fatalf("Handle() error = %v", err)
+		}
+		if res.State != sdk.ResultTerminal || res.Statuses[0].FailureClass != regfail.RegistryFailureAuthDenied {
+			t.Fatalf("result = state:%q statuses:%+v, want terminal %q", res.State, res.Statuses, regfail.RegistryFailureAuthDenied)
+		}
+		if _, err := sdk.NewValidator(Contract()).ValidateResult(res); err != nil {
+			t.Fatalf("ValidateResult() error = %v", err)
+		}
+	})
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
@@ -129,7 +130,7 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 		if err != nil {
 			failure = classifyFailure(runCtx, err)
 		}
-		if stoppedAtClaimDeadline(runCtx) && !failure.Terminal {
+		if stoppedAtClaimDeadline(runCtx) && (!failure.Terminal || failure.Class == regfail.RegistryFailureCanceled) {
 			failure = Failure{Class: FailureClaimDeadline}
 		}
 		latency := h.now().Sub(started)

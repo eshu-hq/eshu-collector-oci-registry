@@ -47,5 +47,7 @@ Retryable:
 | `registry_retryable_failure` | A transient transport error or a retryable status, including 408 and 5xx |
 
 There's also `partial` to watch for, which isn't a failure at all:
-the registry hid the Referrers API or the tag list outgrew the bounded
-window, and both show up as `oci_registry.warning` facts.
+the registry hid the Referrers API, the tag list outgrew the bounded
+window, or account-wide repository discovery hit the repository limit
+(`repository_list_truncated`), and all three show up as
+`oci_registry.warning` facts.

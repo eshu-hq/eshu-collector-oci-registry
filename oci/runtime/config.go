@@ -147,6 +147,11 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 	registryID := strings.TrimSpace(t.RegistryID)
 	discover := t.DiscoverRepositories || (provider == oci.ProviderECR && repository == "")
 
+	hostAccount, hostRegion, hasPrivateECRHost := ecrPrivateHostParts(registry)
+	if provider == oci.ProviderECR && hasPrivateECRHost && region != "" && hostRegion != strings.ToLower(region) {
+		return TargetConfig{}, fmt.Errorf("region %q does not match ecr registry host region %q", region, hostRegion)
+	}
+
 	if discover {
 		if provider != oci.ProviderECR {
 			return TargetConfig{}, fmt.Errorf("multi-repository discovery is only supported for ecr targets")
@@ -157,8 +162,7 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		if region == "" {
 			return TargetConfig{}, fmt.Errorf("region is required for ecr repository discovery")
 		}
-		hostAccount, ok := ecrPrivateHostAccountID(registry)
-		if !ok {
+		if !hasPrivateECRHost {
 			return TargetConfig{}, fmt.Errorf("ecr repository discovery requires a private ECR registry host")
 		}
 		if registryID != "" && registryID != hostAccount {
@@ -266,7 +270,7 @@ func validateAssumeRole(provider oci.Provider, registry, registryID string, cfg 
 		return nil, fmt.Errorf("assume_role.external_id is required")
 	}
 
-	hostAccount, hasHostAccount := ecrPrivateHostAccountID(registry)
+	hostAccount, _, hasHostAccount := ecrPrivateHostParts(registry)
 	if registryID != "" && hasHostAccount && registryID != hostAccount {
 		return nil, fmt.Errorf("registry_id does not match ecr registry host account")
 	}
@@ -287,13 +291,13 @@ func validateAssumeRole(provider oci.Provider, registry, registryID string, cfg 
 	}, nil
 }
 
-func ecrPrivateHostAccountID(registryHost string) (string, bool) {
+func ecrPrivateHostParts(registryHost string) (accountID, region string, ok bool) {
 	host := oci.NormalizeRegistry(registryHost)
 	matches := ecrPrivateRegistryHostPattern.FindStringSubmatch(host)
-	if len(matches) < 2 {
-		return "", false
+	if len(matches) < 3 {
+		return "", "", false
 	}
-	return matches[1], true
+	return matches[1], matches[2], true
 }
 
 func (t TargetConfig) identity() oci.RepositoryIdentity {
