@@ -253,13 +253,7 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		return TargetConfig{}, fmt.Errorf("repository_limit must be between 0 and %d", maxRepositoryLimit)
 	}
 
-	references := make([]string, 0, len(t.References))
-	for _, ref := range t.References {
-		ref = strings.TrimSpace(ref)
-		if ref != "" {
-			references = append(references, ref)
-		}
-	}
+	references := deduplicateReferences(t.References)
 	if discover && len(references) > 0 {
 		return TargetConfig{}, fmt.Errorf("references cannot be configured for multi-repository discovery targets")
 	}

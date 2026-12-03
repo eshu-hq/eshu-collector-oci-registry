@@ -232,7 +232,8 @@ func (s *Source) buildFacts(
 			refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digestWarning: oci.WarningMissingManifestDigest})
 			continue
 		}
-		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: digest, digestWarning: digestWarning})
+		normalizedDigest := strings.ToLower(strings.TrimSpace(digest))
+		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: normalizedDigest, digestWarning: digestWarning})
 		if digestWarning != "" {
 			warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, digestWarning, reference, digest)
 			if warningErr != nil {
@@ -262,7 +263,6 @@ func (s *Source) buildFacts(
 		// Emit every tag observation above, but emit digest-addressed manifest,
 		// index, descriptor, and referrer facts once per repository scan so
 		// stable keys never collide on differing source_tag values.
-		normalizedDigest := strings.ToLower(strings.TrimSpace(digest))
 		if _, seen := seenManifests[normalizedDigest]; seen {
 			continue
 		}
