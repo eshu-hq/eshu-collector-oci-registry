@@ -29,12 +29,21 @@ func NewWarningEnvelope(observation WarningObservation) (sdk.Fact, error) {
 
 	var repository NormalizedRepositoryIdentity
 	var err error
-	if observation.Repository != nil {
+	scopeOverride := strings.TrimSpace(observation.ScopeID)
+	switch {
+	case observation.Repository != nil:
 		repository, err = NormalizeRepositoryIdentity(*observation.Repository)
 		if err != nil {
 			return sdk.Fact{}, err
 		}
-	} else {
+	case scopeOverride != "":
+		repository = NormalizedRepositoryIdentity{
+			Provider:     Provider(strings.TrimSpace(string(observation.Provider))),
+			Registry:     NormalizeRegistry(observation.Registry),
+			ScopeID:      scopeOverride,
+			RepositoryID: scopeOverride,
+		}
+	default:
 		repository = NormalizedRepositoryIdentity{ScopeID: "oci-registry://warnings", RepositoryID: "oci-registry://warnings"}
 	}
 	digest := strings.TrimSpace(observation.Digest)
@@ -94,5 +103,5 @@ func NewWarningEnvelope(observation WarningObservation) (sdk.Fact, error) {
 	}); err != nil {
 		return sdk.Fact{}, err
 	}
-	return newEnvelope(repository, FactKindWarning, SchemaVersion, stableKey, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, warningKey, payload), nil
+	return newEnvelope(effectiveScopeID(scopeOverride, repository.ScopeID), FactKindWarning, SchemaVersion, stableKey, observation.GenerationID, observation.ObservedAt, observation.SourceURI, warningKey, payload), nil
 }

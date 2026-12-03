@@ -24,28 +24,37 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 )
 
+type assumeRoleJSON struct {
+	Mode       string `json:"mode"`
+	RoleARN    string `json:"role_arn"`
+	ExternalID string `json:"external_id"`
+}
+
 // targetJSON is one repository target in the activation config. It keeps the
 // in-tree wire shape (ESHU_OCI_REGISTRY_TARGETS_JSON entries) so activations
 // move unchanged: secrets travel by environment reference, never inline.
 type targetJSON struct {
-	Provider       string   `json:"provider"`
-	Registry       string   `json:"registry"`
-	BaseURL        string   `json:"base_url"`
-	RepositoryKey  string   `json:"repository_key"`
-	Repository     string   `json:"repository"`
-	Region         string   `json:"region"`
-	RegistryID     string   `json:"registry_id"`
-	RegistryHost   string   `json:"registry_host"`
-	References     []string `json:"references"`
-	TagLimit       int      `json:"tag_limit"`
-	Visibility     string   `json:"visibility"`
-	AuthMode       string   `json:"auth_mode"`
-	SourceURI      string   `json:"source_uri"`
-	UsernameEnv    string   `json:"username_env"`
-	PasswordEnv    string   `json:"password_env"`
-	BearerTokenEnv string   `json:"bearer_token_env"`
-	AWSProfile     string   `json:"aws_profile"`
-	FencingToken   int64    `json:"fencing_token"`
+	Provider        string          `json:"provider"`
+	Registry        string          `json:"registry"`
+	BaseURL         string          `json:"base_url"`
+	RepositoryKey   string          `json:"repository_key"`
+	Repository      string          `json:"repository"`
+	Region          string          `json:"region"`
+	RegistryID      string          `json:"registry_id"`
+	RegistryHost    string          `json:"registry_host"`
+	ScopeID         string          `json:"scope_id"`
+	AssumeRole      *assumeRoleJSON `json:"assume_role"`
+	References      []string        `json:"references"`
+	TagLimit        int             `json:"tag_limit"`
+	RepositoryLimit int             `json:"repository_limit"`
+	Visibility      string          `json:"visibility"`
+	AuthMode        string          `json:"auth_mode"`
+	SourceURI       string          `json:"source_uri"`
+	UsernameEnv     string          `json:"username_env"`
+	PasswordEnv     string          `json:"password_env"`
+	BearerTokenEnv  string          `json:"bearer_token_env"`
+	AWSProfile      string          `json:"aws_profile"`
+	FencingToken    int64           `json:"fencing_token"`
 	// AllowEmptySuccessor is the explicit operator attestation that an
 	// empty or sharply shrunken successor generation is legitimate for
 	// this repository. It defaults to false.
@@ -316,25 +325,37 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 	if err != nil {
 		return runtime.TargetConfig{}, err
 	}
-	return runtime.TargetConfig{
-		Provider:      provider,
-		Registry:      registry,
-		BaseURL:       strings.TrimSpace(target.BaseURL),
-		RepositoryKey: strings.TrimSpace(target.RepositoryKey),
-		Repository:    repository,
-		Region:        strings.TrimSpace(target.Region),
-		RegistryID:    strings.TrimSpace(target.RegistryID),
-		RegistryHost:  registry,
-		References:    target.References,
-		TagLimit:      target.TagLimit,
-		Visibility:    oci.Visibility(strings.TrimSpace(target.Visibility)),
-		AuthMode:      oci.AuthMode(strings.TrimSpace(target.AuthMode)),
-		SourceURI:     strings.TrimSpace(target.SourceURI),
-		Username:      username,
-		Password:      password,
-		BearerToken:   bearerToken,
-		AWSProfile:    strings.TrimSpace(target.AWSProfile),
-		FencingToken:  target.FencingToken,
+	var assumeRole *runtime.AssumeRoleConfig
+	if target.AssumeRole != nil {
+		assumeRole = &runtime.AssumeRoleConfig{
+			Mode:       strings.TrimSpace(target.AssumeRole.Mode),
+			RoleARN:    strings.TrimSpace(target.AssumeRole.RoleARN),
+			ExternalID: strings.TrimSpace(target.AssumeRole.ExternalID),
+		}
+	}
+	mapped := runtime.TargetConfig{
+		Provider:             provider,
+		Registry:             registry,
+		BaseURL:              strings.TrimSpace(target.BaseURL),
+		RepositoryKey:        strings.TrimSpace(target.RepositoryKey),
+		Repository:           repository,
+		Region:               strings.TrimSpace(target.Region),
+		RegistryID:           strings.TrimSpace(target.RegistryID),
+		RegistryHost:         registry,
+		ScopeIDOverride:      strings.TrimSpace(target.ScopeID),
+		AssumeRole:           assumeRole,
+		References:           target.References,
+		TagLimit:             target.TagLimit,
+		RepositoryLimit:      target.RepositoryLimit,
+		DiscoverRepositories: provider == oci.ProviderECR && repository == "",
+		Visibility:           oci.Visibility(strings.TrimSpace(target.Visibility)),
+		AuthMode:             oci.AuthMode(strings.TrimSpace(target.AuthMode)),
+		SourceURI:            strings.TrimSpace(target.SourceURI),
+		Username:             username,
+		Password:             password,
+		BearerToken:          bearerToken,
+		AWSProfile:           strings.TrimSpace(target.AWSProfile),
+		FencingToken:         target.FencingToken,
 		// Only an explicitly attested repository bypasses the ingestion
 		// store's successor-emptiness backstop.
 		AllowEmptySuccessor: target.AllowEmptySuccessor,
@@ -342,7 +363,8 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 			CACertPath:         strings.TrimSpace(target.TLSCACertPath),
 			InsecureSkipVerify: target.TLSInsecureSkipVerify,
 		},
-	}, nil
+	}
+	return mapped.Validate()
 }
 
 // decodeReason keeps a JSON decode failure to its reason without echoing

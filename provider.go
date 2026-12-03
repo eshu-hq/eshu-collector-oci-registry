@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
+	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
 
@@ -92,7 +93,63 @@ func (providerFactory) Client(ctx context.Context, target runtime.TargetConfig) 
 	}
 }
 
+func (providerFactory) DiscoverRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+	switch target.Provider {
+	case oci.ProviderECR:
+		return discoverECRRepositories(ctx, target)
+	default:
+		return runtime.RepositoryDiscovery{}, fmt.Errorf("repository discovery is not supported for OCI registry provider %q", target.Provider)
+	}
+}
+
+func discoverECRRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+	httpClient, _, err := target.HTTPClient()
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, fmt.Errorf("resolve OCI registry TLS client (tls_mode=%s): %w", target.TLSMode(), err)
+	}
+	cfg, err := loadECRAWSConfig(ctx, target)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	ecrClient := awsecr.NewFromConfig(cfg)
+	repos, truncated, err := ecr.DiscoverRepositories(ctx, ecrClient, target.RegistryID, target.RepositoryLimit)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	if len(repos) == 0 {
+		return runtime.RepositoryDiscovery{
+			Repositories: repos,
+			Truncated:    truncated,
+		}, nil
+	}
+	credentials, err := ecr.GetDistributionCredentials(ctx, ecrClient)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	client, err := ecr.NewDistributionClient(ecrRegistryHost(target), credentials.Username, credentials.Password, httpClient)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	return runtime.RepositoryDiscovery{
+		Repositories: repos,
+		Truncated:    truncated,
+		Client:       client,
+	}, nil
+}
+
 func newECRDistributionClient(ctx context.Context, target runtime.TargetConfig, httpClient *http.Client) (runtime.RegistryClient, error) {
+	cfg, err := loadECRAWSConfig(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	credentials, err := ecr.GetDistributionCredentials(ctx, awsecr.NewFromConfig(cfg))
+	if err != nil {
+		return nil, err
+	}
+	return ecr.NewDistributionClient(ecrRegistryHost(target), credentials.Username, credentials.Password, httpClient)
+}
+
+func loadECRAWSConfig(ctx context.Context, target runtime.TargetConfig) (awsv2.Config, error) {
 	options := make([]func(*awsconfig.LoadOptions) error, 0, 2)
 	if target.Region != "" {
 		options = append(options, awsconfig.WithRegion(target.Region))
@@ -102,15 +159,20 @@ func newECRDistributionClient(ctx context.Context, target runtime.TargetConfig, 
 	}
 	cfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
 	if err != nil {
-		return nil, fmt.Errorf("load AWS config for ECR: %w", err)
+		return awsv2.Config{}, fmt.Errorf("load AWS config for ECR: %w", err)
 	}
-	credentials, err := ecr.GetDistributionCredentials(ctx, awsecr.NewFromConfig(cfg))
-	if err != nil {
-		return nil, err
+	if target.AssumeRole != nil {
+		cfg, err = ecr.AssumeScopeRole(ctx, cfg, target.AssumeRole.RoleARN, target.AssumeRole.ExternalID)
+		if err != nil {
+			return awsv2.Config{}, err
+		}
 	}
-	registryHost := target.RegistryHost
-	if registryHost == "" {
-		registryHost = target.Registry
+	return cfg, nil
+}
+
+func ecrRegistryHost(target runtime.TargetConfig) string {
+	if target.RegistryHost != "" {
+		return target.RegistryHost
 	}
-	return ecr.NewDistributionClient(registryHost, credentials.Username, credentials.Password, httpClient)
+	return target.Registry
 }

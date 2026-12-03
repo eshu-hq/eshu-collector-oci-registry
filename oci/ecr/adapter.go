@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
@@ -16,6 +17,19 @@ import (
 
 // PublicRegistryHost is the hostname for Amazon ECR Public.
 const PublicRegistryHost = "public.ecr.aws"
+
+var privateRegistryHostPattern = regexp.MustCompile(`^([0-9]{12})\.dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$`)
+
+// PrivateRegistryAccountID extracts the 12-digit AWS account ID from a private
+// ECR registry host (for example 123456789012.dkr.ecr.us-east-1.amazonaws.com).
+func PrivateRegistryAccountID(registryHost string) (string, bool) {
+	host := oci.NormalizeRegistry(registryHost)
+	matches := privateRegistryHostPattern.FindStringSubmatch(host)
+	if len(matches) < 2 {
+		return "", false
+	}
+	return matches[1], true
+}
 
 // PrivateRegistryHost returns the AWS account and region scoped ECR registry
 // host.

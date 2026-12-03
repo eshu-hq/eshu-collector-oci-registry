@@ -19,12 +19,14 @@ import (
 )
 
 // degradedWarningCodes are the in-band warning codes that mark a scan as
-// degraded coverage: the registry hid the referrers API or the tag list
-// exceeded the bounded window. Other warnings (computed digests, config-blob
-// reads) are informational and keep the generation complete.
+// degraded coverage: the registry hid the referrers API, the tag list
+// exceeded the bounded window, or account-wide repository discovery was
+// truncated. Other warnings (computed digests, config-blob reads) are
+// informational and keep the generation complete.
 var degradedWarningCodes = map[string]struct{}{
 	oci.WarningUnsupportedReferrersAPI: {},
 	oci.WarningTagListTruncated:        {},
+	oci.WarningRepositoryListTruncated: {},
 }
 
 const (
@@ -48,6 +50,9 @@ type Handler struct {
 	Now func() time.Time
 	// NewClient builds registry clients; nil selects the provider factory.
 	NewClient runtime.ClientFactory
+	// Discoverer enumerates repositories for multi-repository targets; nil
+	// falls back to NewClient if it implements RepositoryDiscoverer.
+	Discoverer runtime.RepositoryDiscoverer
 	// Log receives one bounded JSON diagnostic line per claim; nil discards
 	// it. The binary points it at stderr, which the extension host's process
 	// runner does not surface (it keeps only a byte count), so the line helps
@@ -111,8 +116,9 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 			CollectorInstanceID: claim.InstanceID,
 			Targets:             []runtime.TargetConfig{target},
 		},
-		ClientFactory: factory,
-		Clock:         h.Now,
+		ClientFactory:        factory,
+		RepositoryDiscoverer: h.Discoverer,
+		Clock:                h.Now,
 	}
 	collected, matched, err := source.ScanClaim(runCtx, claim.Scope.ID, claim.GenerationID, token)
 	if err != nil || stoppedAtClaimDeadline(runCtx) {

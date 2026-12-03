@@ -13,12 +13,13 @@ import (
 )
 
 // ociReferenceDigest is one scanned reference and the manifest digest the
-// registry reported for it. Digest digests exist only after buildEnvelopes
-// fetches manifests, so the scan records them there and the freshness hint is
-// attached to the generation post-scan.
+// registry reported for it. Digests exist only after buildFacts fetches
+// manifests, so the scan records them there and the freshness hint is attached
+// to the generation post-scan.
 type ociReferenceDigest struct {
-	reference string
-	digest    string
+	repository string
+	reference  string
+	digest     string
 	// digestWarning is empty when the digest came from the registry response,
 	// WarningComputedManifestDigest when it was computed from manifest bytes,
 	// or WarningMissingManifestDigest when no digest was available.
@@ -31,6 +32,7 @@ type ociReferenceDigest struct {
 // so a newly published referrer mints a new generation instead of skipping
 // as unchanged (#8003 F1).
 type ociReferrerIdentity struct {
+	repositoryID  string
 	subjectDigest string
 	digest        string
 	mediaType     string
@@ -42,13 +44,14 @@ type ociReferrerIdentity struct {
 // config-blob warning truth that shares every reference digest, so a warning
 // appearing, clearing, or changing text mints a new generation (#8003 F1).
 type ociWarningOutcome struct {
-	code    string
-	message string
-	digest  string
+	repositoryID string
+	code         string
+	message      string
+	digest       string
 }
 
-// ociFreshnessHint returns the stable content digest for one repository scan
-// (#8003): the sorted reference-to-digest pairs, the per-reference digest
+// ociFreshnessHint returns the stable content digest for one single-repository
+// scan (#8003): the sorted reference-to-digest pairs, the per-reference digest
 // provenance (so a digest-missing warning cannot masquerade as an unchanged
 // tick), the sorted referrer identities (so a new attestation cannot hide
 // behind unchanged digests), the sorted warning outcomes (so referrer-API and
@@ -69,19 +72,7 @@ func ociFreshnessHint(references []ociReferenceDigest, referrers []ociReferrerId
 			"reference":      ref.reference,
 		})
 	}
-	orderedReferrers := slices.Clone(referrers)
-	slices.SortFunc(orderedReferrers, func(a, b ociReferrerIdentity) int {
-		if c := strings.Compare(a.subjectDigest, b.subjectDigest); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.digest, b.digest); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.mediaType, b.mediaType); c != 0 {
-			return c
-		}
-		return strings.Compare(a.artifactType, b.artifactType)
-	})
+	orderedReferrers := sortReferrerIdentities(referrers, false)
 	referrerEntries := make([]map[string]any, 0, len(orderedReferrers))
 	for _, referrer := range orderedReferrers {
 		referrerEntries = append(referrerEntries, map[string]any{
@@ -91,16 +82,7 @@ func ociFreshnessHint(references []ociReferenceDigest, referrers []ociReferrerId
 			"subject_digest": referrer.subjectDigest,
 		})
 	}
-	orderedWarnings := slices.Clone(warnings)
-	slices.SortFunc(orderedWarnings, func(a, b ociWarningOutcome) int {
-		if c := strings.Compare(a.code, b.code); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.message, b.message); c != 0 {
-			return c
-		}
-		return strings.Compare(a.digest, b.digest)
-	})
+	orderedWarnings := sortWarningOutcomes(warnings, false)
 	warningEntries := make([]map[string]any, 0, len(orderedWarnings))
 	for _, warning := range orderedWarnings {
 		warningEntries = append(warningEntries, map[string]any{
@@ -117,6 +99,71 @@ func ociFreshnessHint(references []ociReferenceDigest, referrers []ociReferrerId
 	})
 }
 
+// ociDiscoveryScanFreshnessHint returns the stable content digest for one
+// multi-repository discovery scan: the sorted discovered repository list (so
+// adding or deleting even an empty 0-tag repository changes the hint), the
+// repository-list truncation flag, per-repository reference digests, per-repo
+// referrer identities, and per-repo/scope warning outcomes.
+func ociDiscoveryScanFreshnessHint(
+	repositories []string,
+	references []ociReferenceDigest,
+	facts []sdk.Fact,
+	tagListTruncated bool,
+	repoListTruncated bool,
+) string {
+	orderedRepos := slices.Clone(repositories)
+	slices.Sort(orderedRepos)
+
+	orderedRefs := slices.Clone(references)
+	slices.SortFunc(orderedRefs, func(a, b ociReferenceDigest) int {
+		if c := strings.Compare(a.repository, b.repository); c != 0 {
+			return c
+		}
+		return strings.Compare(a.reference, b.reference)
+	})
+	refEntries := make([]map[string]any, 0, len(orderedRefs))
+	for _, ref := range orderedRefs {
+		refEntries = append(refEntries, map[string]any{
+			"digest":         ref.digest,
+			"digest_warning": ref.digestWarning,
+			"reference":      ref.reference,
+			"repository":     ref.repository,
+		})
+	}
+
+	orderedReferrers := sortReferrerIdentities(ociReferrerIdentities(facts), true)
+	referrerEntries := make([]map[string]any, 0, len(orderedReferrers))
+	for _, referrer := range orderedReferrers {
+		referrerEntries = append(referrerEntries, map[string]any{
+			"artifact_type":  referrer.artifactType,
+			"digest":         referrer.digest,
+			"media_type":     referrer.mediaType,
+			"repository_id":  referrer.repositoryID,
+			"subject_digest": referrer.subjectDigest,
+		})
+	}
+
+	orderedWarnings := sortWarningOutcomes(ociWarningOutcomes(facts), true)
+	warningEntries := make([]map[string]any, 0, len(orderedWarnings))
+	for _, warning := range orderedWarnings {
+		warningEntries = append(warningEntries, map[string]any{
+			"code":          warning.code,
+			"digest":        warning.digest,
+			"message":       warning.message,
+			"repository_id": warning.repositoryID,
+		})
+	}
+
+	return stableid.StableID("oci-registry.collection.freshness", map[string]any{
+		"references":                refEntries,
+		"referrers":                 referrerEntries,
+		"repositories":              orderedRepos,
+		"repository_list_truncated": repoListTruncated,
+		"tag_list_truncated":        tagListTruncated,
+		"warning_outcomes":          warningEntries,
+	})
+}
+
 // ociScanFreshnessHint folds the reference digests plus the referrer and
 // warning truth the scan actually emitted, so new attestations and
 // referrer/config warning drift mint instead of skipping as unchanged
@@ -124,6 +171,47 @@ func ociFreshnessHint(references []ociReferenceDigest, referrers []ociReferrerId
 // outcome is covered too.
 func ociScanFreshnessHint(references []ociReferenceDigest, facts []sdk.Fact, tagListTruncated bool) string {
 	return ociFreshnessHint(references, ociReferrerIdentities(facts), ociWarningOutcomes(facts), tagListTruncated)
+}
+
+func sortReferrerIdentities(referrers []ociReferrerIdentity, includeRepo bool) []ociReferrerIdentity {
+	ordered := slices.Clone(referrers)
+	slices.SortFunc(ordered, func(a, b ociReferrerIdentity) int {
+		if includeRepo {
+			if c := strings.Compare(a.repositoryID, b.repositoryID); c != 0 {
+				return c
+			}
+		}
+		if c := strings.Compare(a.subjectDigest, b.subjectDigest); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.digest, b.digest); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.mediaType, b.mediaType); c != 0 {
+			return c
+		}
+		return strings.Compare(a.artifactType, b.artifactType)
+	})
+	return ordered
+}
+
+func sortWarningOutcomes(warnings []ociWarningOutcome, includeRepo bool) []ociWarningOutcome {
+	ordered := slices.Clone(warnings)
+	slices.SortFunc(ordered, func(a, b ociWarningOutcome) int {
+		if includeRepo {
+			if c := strings.Compare(a.repositoryID, b.repositoryID); c != 0 {
+				return c
+			}
+		}
+		if c := strings.Compare(a.code, b.code); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.message, b.message); c != 0 {
+			return c
+		}
+		return strings.Compare(a.digest, b.digest)
+	})
+	return ordered
 }
 
 // ociReferrerIdentities extracts the stable referrer identities from the
@@ -136,6 +224,7 @@ func ociReferrerIdentities(facts []sdk.Fact) []ociReferrerIdentity {
 			continue
 		}
 		identities = append(identities, ociReferrerIdentity{
+			repositoryID:  payloadString(fact.Payload, "repository_id"),
 			subjectDigest: payloadString(fact.Payload, "subject_digest"),
 			digest:        payloadString(fact.Payload, "referrer_digest"),
 			mediaType:     payloadString(fact.Payload, "referrer_media_type"),
@@ -155,9 +244,10 @@ func ociWarningOutcomes(facts []sdk.Fact) []ociWarningOutcome {
 			continue
 		}
 		outcomes = append(outcomes, ociWarningOutcome{
-			code:    payloadString(fact.Payload, "warning_code"),
-			message: payloadString(fact.Payload, "message"),
-			digest:  payloadString(fact.Payload, "digest"),
+			repositoryID: payloadString(fact.Payload, "repository_id"),
+			code:         payloadString(fact.Payload, "warning_code"),
+			message:      payloadString(fact.Payload, "message"),
+			digest:       payloadString(fact.Payload, "digest"),
 		})
 	}
 	return outcomes

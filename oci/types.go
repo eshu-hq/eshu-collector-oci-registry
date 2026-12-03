@@ -127,6 +127,10 @@ const (
 	// WarningTagListTruncated marks a repository whose discovered tag list
 	// exceeded the configured bounded collection window.
 	WarningTagListTruncated = ociregistryv1.WarningCodeTagListTruncated
+	// WarningRepositoryListTruncated marks a registry or organization scope
+	// whose discovered repository list exceeded the configured bounded
+	// collection window.
+	WarningRepositoryListTruncated = ociregistryv1.WarningCodeRepositoryListTruncated
 	// WarningMissingManifestDigest marks a manifest response without a usable
 	// header or computable body digest.
 	WarningMissingManifestDigest = ociregistryv1.WarningCodeMissingManifestDigest
@@ -189,6 +193,7 @@ type Descriptor struct {
 // RepositoryObservation is one repository ready for envelope emission.
 type RepositoryObservation struct {
 	Identity            RepositoryIdentity
+	ScopeID             string
 	GenerationID        string
 	CollectorInstanceID string
 	FencingToken        int64
@@ -201,6 +206,7 @@ type RepositoryObservation struct {
 // TagObservation is one mutable tag-to-digest observation.
 type TagObservation struct {
 	Repository          RepositoryIdentity
+	ScopeID             string
 	Tag                 string
 	Digest              string
 	MediaType           string
@@ -216,6 +222,7 @@ type TagObservation struct {
 // ManifestObservation is one digest-addressed image manifest observation.
 type ManifestObservation struct {
 	Repository          RepositoryIdentity
+	ScopeID             string
 	Descriptor          Descriptor
 	Config              Descriptor
 	ConfigLabels        map[string]string
@@ -231,6 +238,7 @@ type ManifestObservation struct {
 // IndexObservation is one digest-addressed image index observation.
 type IndexObservation struct {
 	Repository          RepositoryIdentity
+	ScopeID             string
 	Descriptor          Descriptor
 	Manifests           []Descriptor
 	GenerationID        string
@@ -243,6 +251,7 @@ type IndexObservation struct {
 // DescriptorObservation is one reusable descriptor observation.
 type DescriptorObservation struct {
 	Repository          RepositoryIdentity
+	ScopeID             string
 	Descriptor          Descriptor
 	GenerationID        string
 	CollectorInstanceID string
@@ -255,6 +264,7 @@ type DescriptorObservation struct {
 // digest.
 type ReferrerObservation struct {
 	Repository          RepositoryIdentity
+	ScopeID             string
 	Subject             Descriptor
 	Referrer            Descriptor
 	SourceAPIPath       string
@@ -272,6 +282,9 @@ type WarningObservation struct {
 	Severity            string
 	Message             string
 	Repository          *RepositoryIdentity
+	ScopeID             string
+	Provider            Provider
+	Registry            string
 	Digest              string
 	GenerationID        string
 	CollectorInstanceID string

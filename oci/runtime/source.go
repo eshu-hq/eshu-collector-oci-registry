@@ -61,10 +61,11 @@ type ScanResult struct {
 
 // Source scans configured OCI registry repositories and yields generations.
 type Source struct {
-	Config        Config
-	ClientFactory ClientFactory
-	Logger        *slog.Logger
-	Clock         func() time.Time
+	Config               Config
+	ClientFactory        ClientFactory
+	RepositoryDiscoverer RepositoryDiscoverer
+	Logger               *slog.Logger
+	Clock                func() time.Time
 
 	next int
 	// transportFailures counts consecutive transient failures (transport or
@@ -108,6 +109,9 @@ func (s *Source) Next(ctx context.Context) (ScanResult, bool, error) {
 func (s *Source) scanTarget(ctx context.Context, config Config, target TargetConfig, generationID string) (ScanResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ScanResult{}, err
+	}
+	if target.IsDiscoveryTarget() {
+		return s.scanDiscoveryTarget(ctx, config, target, generationID)
 	}
 	start := time.Now()
 
@@ -184,6 +188,7 @@ func (s *Source) buildFacts(
 	refDigests := make([]ociReferenceDigest, 0, len(references))
 	repositoryFact, err := oci.NewRepositoryEnvelope(oci.RepositoryObservation{
 		Identity:            target.identity(),
+		ScopeID:             target.ScopeIDOverride,
 		GenerationID:        generationID,
 		CollectorInstanceID: collectorInstanceID,
 		FencingToken:        target.FencingToken,
@@ -213,10 +218,10 @@ func (s *Source) buildFacts(
 				return nil, nil, warningErr
 			}
 			facts = append(facts, warning)
-			refDigests = append(refDigests, ociReferenceDigest{reference: reference, digestWarning: oci.WarningMissingManifestDigest})
+			refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digestWarning: oci.WarningMissingManifestDigest})
 			continue
 		}
-		refDigests = append(refDigests, ociReferenceDigest{reference: reference, digest: digest, digestWarning: digestWarning})
+		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: digest, digestWarning: digestWarning})
 		if digestWarning != "" {
 			warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, digestWarning, reference, digest)
 			if warningErr != nil {
@@ -242,6 +247,7 @@ func (s *Source) buildFacts(
 		facts = append(facts, configWarnings...)
 		tagFact, err := oci.NewTagObservationEnvelope(oci.TagObservation{
 			Repository:          target.identity(),
+			ScopeID:             target.ScopeIDOverride,
 			Tag:                 reference,
 			Digest:              digest,
 			MediaType:           mediaType,
@@ -283,6 +289,7 @@ func (s *Source) manifestFacts(
 	case "image_index":
 		fact, err := oci.NewImageIndexEnvelope(oci.IndexObservation{
 			Repository:          target.identity(),
+			ScopeID:             target.ScopeIDOverride,
 			Descriptor:          descriptor,
 			Manifests:           parsed.Manifests,
 			GenerationID:        generationID,
@@ -296,6 +303,7 @@ func (s *Source) manifestFacts(
 		facts := make([]sdk.Fact, 0, 2+len(parsed.Layers))
 		manifestFact, err := oci.NewManifestEnvelope(oci.ManifestObservation{
 			Repository:          target.identity(),
+			ScopeID:             target.ScopeIDOverride,
 			Descriptor:          descriptor,
 			Config:              parsed.Config,
 			ConfigLabels:        parsed.ConfigLabels,
@@ -317,6 +325,7 @@ func (s *Source) manifestFacts(
 			}
 			childFact, err := oci.NewDescriptorEnvelope(oci.DescriptorObservation{
 				Repository:          target.identity(),
+				ScopeID:             target.ScopeIDOverride,
 				Descriptor:          child,
 				GenerationID:        generationID,
 				CollectorInstanceID: collectorInstanceID,
@@ -354,6 +363,7 @@ func (s *Source) referrerFacts(
 	for _, referrer := range referrers.Referrers {
 		fact, err := oci.NewReferrerEnvelope(oci.ReferrerObservation{
 			Repository:          target.identity(),
+			ScopeID:             target.ScopeIDOverride,
 			Subject:             subject,
 			Referrer:            referrer,
 			SourceAPIPath:       "/v2/<repository>/referrers/<digest>",
@@ -387,6 +397,7 @@ func (s *Source) warningFact(
 		Severity:            oci.SeverityInfo,
 		Message:             message,
 		Repository:          &repository,
+		ScopeID:             target.ScopeIDOverride,
 		Digest:              digest,
 		GenerationID:        generationID,
 		CollectorInstanceID: collectorInstanceID,

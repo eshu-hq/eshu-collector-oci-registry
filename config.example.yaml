@@ -49,6 +49,15 @@ config:
   username_env: OCI_REGISTRY_USER
   password_env: OCI_REGISTRY_PASSWORD
   # bearer_token_env: OCI_REGISTRY_TOKEN
+  # Optional explicit scope guard (must match the derived scope ID):
+  # scope_id: oci-registry://123456789012.dkr.ecr.us-east-1.amazonaws.com
+  # Optional account-wide ECR discovery cap (default 500, max 2000; omit repository):
+  # repository_limit: 500
+  # Optional cross-account ECR STS role assumption (provider: ecr only):
+  # assume_role:
+  #   mode: central_assume_role
+  #   role_arn: arn:aws:iam::123456789012:role/eshu-ecr-read
+  #   external_id: example-external-id
   # Only an explicitly attested repository may bypass the successor-emptiness
   # backstop: an emptied or sharply shrunken generation still commits. Keep
   # false unless an operator attests the deletion.
