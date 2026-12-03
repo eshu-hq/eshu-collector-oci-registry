@@ -79,7 +79,7 @@ func TestGetDistributionCredentialsRequiresAuthorizationData(t *testing.T) {
 	}
 }
 
-func TestSafeAuthorizationErrorDoesNotLeakRequestDetails(t *testing.T) {
+func TestSafeAWSErrorAuthDoesNotLeakRequestDetails(t *testing.T) {
 	t.Parallel()
 
 	err := safeAWSError(context.Background(), "ecr", "get_authorization_token", errors.New("POST https://api.ecr.us-east-1.amazonaws.com secret account details"))
@@ -93,7 +93,7 @@ func TestSafeAuthorizationErrorDoesNotLeakRequestDetails(t *testing.T) {
 	}
 }
 
-func TestSafeAuthorizationErrorPreservesContext(t *testing.T) {
+func TestSafeAWSErrorAuthPreservesContext(t *testing.T) {
 	t.Parallel()
 
 	if !errors.Is(safeAWSError(context.Background(), "ecr", "get_authorization_token", context.DeadlineExceeded), context.DeadlineExceeded) {
@@ -101,7 +101,7 @@ func TestSafeAuthorizationErrorPreservesContext(t *testing.T) {
 	}
 }
 
-func TestSafeAuthorizationErrorKeepsAPICode(t *testing.T) {
+func TestSafeAWSErrorAuthKeepsAPICode(t *testing.T) {
 	t.Parallel()
 
 	err := safeAWSError(context.Background(), "ecr", "get_authorization_token", &smithy.GenericAPIError{

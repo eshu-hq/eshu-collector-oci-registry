@@ -276,7 +276,7 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		repository = identity.Repository
 	case oci.ProviderECR:
 		if registry == "" {
-			host, err := ecr.PrivateRegistryHost(target.RegistryID, target.Region)
+			host, err := ecr.PrivateRegistryHost(target.RegistryID, strings.ToLower(strings.TrimSpace(target.Region)))
 			if err != nil {
 				return runtime.TargetConfig{}, err
 			}
