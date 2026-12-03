@@ -424,6 +424,23 @@ func TestDiscoverOrgPackagesDecodeAndTransportErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("oversized page maps to terminal ErrResponseTooLarge", func(t *testing.T) {
+		t.Parallel()
+		const secret = "ghs_oversized_secret_token"
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body := io.MultiReader(strings.NewReader(`[{"name":"`), io.LimitReader(repeatByteReader('a'), maxDiscoverPageBytes+16))
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(body), Request: req}, nil
+		})}
+		_, _, err := DiscoverOrgPackages(context.Background(), DiscoverConfig{
+			Org: "example-org", APIBaseURL: "https://api.github.com", BearerToken: secret, Client: client,
+		})
+		var regErr regfail.RegistryFailure
+		if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureTerminal || !errors.Is(err, httpx.ErrResponseTooLarge) {
+			t.Fatalf("oversized err = %v, want terminal ErrResponseTooLarge", err)
+		}
+		assertErrorDoesNotLeak(t, err, secret)
+	})
+
 	t.Run("sameOrigin handles default and explicit ports", func(t *testing.T) {
 		t.Parallel()
 
@@ -452,6 +469,15 @@ type errReader struct {
 
 func (e errReader) Read(_ []byte) (int, error) {
 	return 0, e.err
+}
+
+type repeatByteReader byte
+
+func (r repeatByteReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(r)
+	}
+	return len(p), nil
 }
 
 func assertErrorDoesNotLeak(t *testing.T, err error, forbidden ...string) {

@@ -186,6 +186,16 @@ func TestTargetConfigGHCRDiscoveryValidation(t *testing.T) {
 			wantErr: "does not support anonymous auth_mode",
 		},
 		{
+			name: "ghcr discovery rejects unknown auth_mode",
+			target: TargetConfig{
+				Provider: oci.ProviderGHCR,
+				Registry: "ghcr.io",
+				Org:      "example-org",
+				AuthMode: oci.AuthModeUnknown,
+			},
+			wantErr: "does not support unknown auth_mode",
+		},
+		{
 			name: "host_minted rejected on non-ghcr provider",
 			target: TargetConfig{
 				Provider:   oci.ProviderDockerHub,

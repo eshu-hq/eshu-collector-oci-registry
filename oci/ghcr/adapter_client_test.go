@@ -209,6 +209,22 @@ func TestNewDistributionClientExchangesBearerTokenViaXAccessToken(t *testing.T) 
 			t.Fatalf("token BasicAuth = %q/%q, want explicit-user/explicit-pass", stub.sawUser, stub.sawPass)
 		}
 	})
+
+	t.Run("password without username defaults to x-access-token", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubTokenTransport{token: "minted-password-token"}
+		if _, err := NewDistributionClient(context.Background(), Config{
+			Repository: "example-org/service",
+			Password:   "ghp_synthetic_password_only",
+			Client:     &http.Client{Transport: stub},
+		}); err != nil {
+			t.Fatalf("NewDistributionClient() error = %v", err)
+		}
+		if stub.sawUser != tokenExchangeUsername || stub.sawPass != "ghp_synthetic_password_only" {
+			t.Fatalf("token BasicAuth = %q/%q, want %q/%q", stub.sawUser, stub.sawPass, tokenExchangeUsername, "ghp_synthetic_password_only")
+		}
+	})
 }
 
 // TestRepositoryIdentityRejectsInvalidRepository covers the identity error

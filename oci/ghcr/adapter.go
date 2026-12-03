@@ -113,11 +113,13 @@ func NewDistributionClient(ctx context.Context, config Config) (*distribution.Cl
 	if err != nil {
 		return nil, err
 	}
-	username := config.Username
+	username := strings.TrimSpace(config.Username)
 	password := config.Password
-	if bearer := strings.TrimSpace(config.BearerToken); bearer != "" && username == "" && password == "" {
+	if bearer := strings.TrimSpace(config.BearerToken); bearer != "" && username == "" && strings.TrimSpace(password) == "" {
 		username = tokenExchangeUsername
 		password = bearer
+	} else if username == "" && strings.TrimSpace(password) != "" {
+		username = tokenExchangeUsername
 	}
 	token, err := distribution.FetchBearerToken(ctx, distribution.TokenConfig{
 		Realm:    tokenRealm,

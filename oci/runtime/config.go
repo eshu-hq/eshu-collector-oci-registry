@@ -233,8 +233,8 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		}
 		authMode = oci.AuthModeCredentialed
 	}
-	if discover && provider == oci.ProviderGHCR && authMode == oci.AuthModeAnonymous {
-		return TargetConfig{}, fmt.Errorf("ghcr repository discovery does not support anonymous auth_mode")
+	if discover && provider == oci.ProviderGHCR && (authMode == oci.AuthModeAnonymous || authMode == oci.AuthModeUnknown) {
+		return TargetConfig{}, fmt.Errorf("ghcr repository discovery does not support %s auth_mode", authMode)
 	}
 
 	tagLimit := t.TagLimit

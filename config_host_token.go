@@ -117,8 +117,8 @@ func validateTargetAuth(provider oci.Provider, discover bool, target targetJSON)
 		return "", false, fmt.Errorf("ghcr target cannot combine bearer_token_env with username_env or password_env")
 	}
 	if discover {
-		if authMode == oci.AuthModeAnonymous {
-			return "", false, fmt.Errorf("ghcr org discovery does not support anonymous auth_mode")
+		if authMode == oci.AuthModeAnonymous || authMode == oci.AuthModeUnknown {
+			return "", false, fmt.Errorf("ghcr org discovery does not support %s auth_mode", authMode)
 		}
 		if !hasBearerEnv && !hasPassEnv {
 			return "", false, fmt.Errorf("ghcr org discovery requires auth_mode %q, bearer_token_env, or password_env", runtime.AuthModeHostMinted)

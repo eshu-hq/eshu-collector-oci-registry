@@ -305,6 +305,17 @@ func TestResolveTargetRejectsInvalidGHCRConfigs(t *testing.T) {
 			wantErr: "does not support anonymous auth_mode",
 		},
 		{
+			name: "ghcr org discovery rejects unknown auth_mode",
+			config: map[string]any{
+				"provider":         "ghcr",
+				"org":              "example-org",
+				"auth_mode":        "unknown",
+				"bearer_token_env": "GHCR_TOKEN",
+			},
+			scopeID: scope,
+			wantErr: "does not support unknown auth_mode",
+		},
+		{
 			name: "ghcr org discovery requires credentials",
 			config: map[string]any{
 				"provider": "ghcr",
