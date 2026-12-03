@@ -14,7 +14,7 @@ other in the same change.
 | `oci_registry.image_referrer` | `1.0.0` | `reported` | one file attached to an image |
 | `oci_registry.warning` | `1.0.0` | `reported` | something the registry hid or the read had to skip |
 
-The component is `dev.eshu.collector.oci-registry`, version `0.2.0`,
+The component is `dev.eshu.collector.oci-registry`, version `0.2.1`,
 collector kind `oci_registry`. It declares Eshu core `>=0.0.5 <0.2.0`
 and speaks `collector-sdk/v1alpha1` over the process adapter.
 

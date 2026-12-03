@@ -27,7 +27,7 @@ The full table lives in the [facts reference](../reference/facts.md). It mirrors
 Eshu hasn't checked the bytes itself.
 
 
-The component is `dev.eshu.collector.oci-registry`, version `0.2.0`,
+The component is `dev.eshu.collector.oci-registry`, version `0.2.1`,
 collector kind `oci_registry`. It declares Eshu core `>=0.0.5 <0.2.0`
 and speaks `collector-sdk/v1alpha1` over the process adapter.
 
