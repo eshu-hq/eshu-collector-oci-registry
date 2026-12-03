@@ -30,7 +30,7 @@ Terminal:
 | Class | What happened |
 | --- | --- |
 | `invalid_config` | The activation config can't run |
-| `registry_auth_denied` | The registry refused the login (HTTP 401 or 403) |
+| `registry_auth_denied` | The registry refused the login (HTTP 401 or 403, including missing `packages: read` on GHCR org discovery) or a `host_minted` GHCR target had a missing, empty, or scope-mismatched `host_github_app_token` |
 | `registry_not_found` | The repository doesn't exist there (HTTP 404) |
 | `registry_terminal_failure` | Any other non-retryable registry failure |
 | `registry_canceled` | The claim's context was cancelled |
@@ -48,6 +48,6 @@ Retryable:
 
 There's also `partial` to watch for, which isn't a failure at all:
 the registry hid the Referrers API, the tag list outgrew the bounded
-window, or account-wide repository discovery hit the repository limit
-(`repository_list_truncated`), and all three show up as
-`oci_registry.warning` facts.
+window, or multi-repository discovery (account-wide ECR or org-wide
+GHCR) hit the repository limit (`repository_list_truncated`), and all
+three show up as `oci_registry.warning` facts.

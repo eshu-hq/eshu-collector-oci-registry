@@ -15,14 +15,16 @@ guessing.
 
 | Target key | What it does |
 | --- | --- |
-| `provider` | Registry flavour, for example `dockerhub` or `ecr` |
+| `provider` | Registry flavour, for example `dockerhub`, `ecr`, or `ghcr` |
 | `registry`, `repository` | Registry host and repository path, for example `registry-1.docker.io` and `library/busybox`. On `ecr`, omitting `repository` enables account-wide repository discovery (`registry_id` + `region` or private ECR `registry` + `region`) |
-| `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery) |
+| `org` | Optional GHCR-only GitHub organization name (`provider: ghcr`, with `repository` omitted) that enables org-wide container-package discovery (`oci-registry://ghcr.io/<org>`) |
+| `api_base_url` | Optional GHCR-only GitHub REST API base URL override for org discovery (defaults to `https://api.github.com`; requires `https://` for non-loopback hosts) |
+| `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery, `oci-registry://ghcr.io/<org>` for org-wide GHCR discovery) |
 | `tag_limit` | Most tags to read per repository in one claim |
-| `repository_limit` | Most repositories to discover in account-wide mode (default `500`, max `2000`) |
+| `repository_limit` | Most repositories to discover in account-wide ECR or org-wide GHCR mode (default `500`, max `2000`) |
 | `assume_role` | Optional ECR-only cross-account AWS STS role config (`mode: central_assume_role`, `role_arn`, `external_id`); the IAM role account ID must match the target ECR account |
-| `visibility`, `auth_mode` | Whether the repository is public or private, and how to log in (for example `anonymous` for a public read) |
-| `source_uri` | Required source address recorded on every fact; a blank value fails fast |
+| `visibility`, `auth_mode` | Whether the repository is public or private, and how to log in (`anonymous`, `credentialed`, or `host_minted` on `ghcr` targets) |
+| `source_uri` | Required source address recorded on every fact; defaults to `oci://ghcr.io/<org>` on GHCR org-discovery targets, and fails fast when blank elsewhere |
 | `username_env`, `password_env`, `bearer_token_env` | Names of environment variables that hold the login, see below |
 | `allow_empty_successor` | Leave it `false` unless an operator confirms an emptied repository is correct |
 | `limits.*` | Size and time caps for one claim, see below |
@@ -30,9 +32,11 @@ guessing.
 The host may also send two standard extras next to `targets`: a
 top-level `limits` object (the same four caps, in `snake_case` or
 `camelCase`; a target's own caps win where set) and a
-`host_github_app_token` object, which this collector accepts and
-ignores because registry login stays in environment variables. Any
-other extra key is still rejected.
+`host_github_app_token` object (`{token, scope_id}`). GHCR targets with
+`auth_mode: host_minted` validate that `scope_id` matches the target's
+canonical scope and spend `token` for GitHub Packages discovery and
+GHCR pull-token exchange; all other targets accept and ignore
+`host_github_app_token`. Any other extra key is still rejected.
 
 `allow_empty_successor: true` is an explicit operator promise that an
 empty or much smaller result is correct for that repository and may
@@ -47,7 +51,15 @@ already has, and each value must be a plain variable name. For Amazon
 ECR, short-lived registry credentials are minted per claim from the
 worker's AWS credentials (or via `assume_role` with
 `mode: central_assume_role`, `role_arn`, and `external_id` for cross-account
-reads), so you don't wire those by hand.
+reads), so you don't wire those by hand. For GitHub Container Registry
+(`provider: ghcr`), use either `auth_mode: host_minted` (which spends
+the host-injected `host_github_app_token` after verifying its `scope_id`,
+cannot be combined with static credential env keys, and fails closed
+with `registry_auth_denied` if missing or mismatched) or a static token
+via `bearer_token_env` (which must be exported and non-empty). Org-wide
+GHCR discovery (`org: example-org`) requires a credential with
+`packages: read` and emits `auth_mode: credentialed` on discovered
+repository facts.
 Public repositories can use `auth_mode: anonymous` with no login at
 all. Either way, secret values never appear in facts, source
 addresses, logs, or status messages.

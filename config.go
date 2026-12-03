@@ -37,8 +37,10 @@ type targetJSON struct {
 	Provider        string          `json:"provider"`
 	Registry        string          `json:"registry"`
 	BaseURL         string          `json:"base_url"`
+	APIBaseURL      string          `json:"api_base_url"`
 	RepositoryKey   string          `json:"repository_key"`
 	Repository      string          `json:"repository"`
+	Org             string          `json:"org"`
 	Region          string          `json:"region"`
 	RegistryID      string          `json:"registry_id"`
 	RegistryHost    string          `json:"registry_host"`
@@ -83,10 +85,10 @@ type targetJSON struct {
 // when a token provider is configured. The host owns the credential: only
 // the minted token crosses the stdio boundary, as an object
 // {token, scope_id}, and static activation config must not define this key.
-// This satellite neither reads nor spends it (OCI auth stays environment
-// references), so the key is accepted and ignored; its value never reaches
+// GHCR targets with auth_mode "host_minted" validate its scope_id and spend
+// its token; all other targets accept and ignore it. Its value never reaches
 // an error, a log, or a status.
-const hostMintedTokenKey = "host_github_app_token" // #nosec G101 -- envelope map-key identifier, not a credential; no secret material here, and the key's value is accepted and ignored, never logged; triaged under #11
+const hostMintedTokenKey = "host_github_app_token" // #nosec G101 -- envelope map-key identifier, not a credential; no secret material here, and its value is never logged; triaged under #11
 
 // resolveTarget decodes the activation config and returns the repository
 // target whose scope ID matches the claim, plus that target's limits. The
@@ -97,11 +99,12 @@ const hostMintedTokenKey = "host_github_app_token" // #nosec G101 -- envelope ma
 // the built-in defaults. Every target requires a scope match, including a
 // lone target, so a mismatched lone target is rejected at config decode
 // instead of at the ScanClaim match. Secrets resolve from the process
-// environment.
+// environment or, for GHCR host_minted targets, from host_github_app_token.
 func resolveTarget(raw map[string]any, scopeID string, getenv func(string) string) (runtime.TargetConfig, ResourceUse, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
+	hostToken := parseHostGitHubAppToken(raw)
 	targets, topLimits, err := decodeTargets(raw)
 	if err != nil {
 		return runtime.TargetConfig{}, ResourceUse{}, err
@@ -111,7 +114,7 @@ func resolveTarget(raw map[string]any, scopeID string, getenv func(string) strin
 	}
 
 	for i, target := range targets {
-		mapped, err := mapTarget(target, getenv)
+		mapped, hostMinted, err := mapTargetWithAuth(target, getenv)
 		if err != nil {
 			return runtime.TargetConfig{}, ResourceUse{}, fmt.Errorf("targets[%d]: %w", i, err)
 		}
@@ -120,7 +123,11 @@ func resolveTarget(raw map[string]any, scopeID string, getenv func(string) strin
 			return runtime.TargetConfig{}, ResourceUse{}, fmt.Errorf("targets[%d]: %w", i, err)
 		}
 		if scope == scopeID {
-			return mapped, target.Limits.overlay(topLimits), nil
+			resolved, err := applyMatchedTargetAuth(mapped, target, scope, hostToken, hostMinted)
+			if err != nil {
+				return runtime.TargetConfig{}, ResourceUse{}, err
+			}
+			return resolved, target.Limits.overlay(topLimits), nil
 		}
 	}
 	return runtime.TargetConfig{}, ResourceUse{}, fmt.Errorf("no configured target matches scope_id %q", scopeID)
@@ -245,32 +252,65 @@ func fencingToken(raw string) (int64, error) {
 }
 
 func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetConfig, error) {
+	mapped, _, err := mapTargetWithAuth(target, getenv)
+	return mapped, err
+}
+
+func mapTargetWithAuth(target targetJSON, getenv func(string) string) (runtime.TargetConfig, bool, error) {
 	provider := oci.Provider(strings.TrimSpace(target.Provider))
 	repository := strings.TrimSpace(target.Repository)
+	org := strings.TrimSpace(target.Org)
+	apiBaseURL := strings.TrimSpace(target.APIBaseURL)
 	registry := strings.TrimSpace(firstNonBlank(target.Registry, target.RegistryHost))
+	sourceURI := strings.TrimSpace(target.SourceURI)
+	if org != "" && provider != oci.ProviderGHCR {
+		return runtime.TargetConfig{}, false, fmt.Errorf("org is only supported for ghcr targets")
+	}
+	if apiBaseURL != "" && provider != oci.ProviderGHCR {
+		return runtime.TargetConfig{}, false, fmt.Errorf("api_base_url is only supported for ghcr targets")
+	}
+	var discoverRepositories bool
 	switch provider {
 	case oci.ProviderDockerHub:
 		name, err := dockerhub.RepositoryName(repository)
 		if err != nil {
-			return runtime.TargetConfig{}, err
+			return runtime.TargetConfig{}, false, err
 		}
 		repository = name
 		if registry == "" {
 			registry = dockerhub.RegistryHost
 		}
 	case oci.ProviderGHCR:
-		name, err := ghcr.RepositoryName(repository)
-		if err != nil {
-			return runtime.TargetConfig{}, err
+		if org != "" && repository != "" {
+			return runtime.TargetConfig{}, false, fmt.Errorf("ghcr target cannot configure both org and repository")
 		}
-		repository = name
-		if registry == "" {
-			registry = ghcr.RegistryHost
+		if org != "" {
+			normalizedOrg, err := ghcr.OrgName(org)
+			if err != nil {
+				return runtime.TargetConfig{}, false, err
+			}
+			org = normalizedOrg
+			if registry == "" || oci.NormalizeRegistry(registry) == ghcr.RegistryHost {
+				registry = ghcr.RegistryHost
+			}
+			discoverRepositories = true
+			if sourceURI == "" {
+				sourceURI = "oci://" + ghcr.RegistryHost + "/" + org
+			}
+		} else {
+			name, err := ghcr.RepositoryName(repository)
+			if err != nil {
+				return runtime.TargetConfig{}, false, err
+			}
+			repository = name
+			if registry == "" || oci.NormalizeRegistry(registry) == ghcr.RegistryHost {
+				registry = ghcr.RegistryHost
+			}
 		}
 	case oci.ProviderJFrog:
 		identity, err := jfrog.RepositoryIdentity(target.BaseURL, target.RepositoryKey, repository)
 		if err != nil {
-			return runtime.TargetConfig{}, err
+			return runtime.TargetConfig{}, false, err
 		}
 		registry = identity.Registry
 		repository = identity.Repository
@@ -278,14 +318,15 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		if registry == "" {
 			host, err := ecr.PrivateRegistryHost(target.RegistryID, strings.ToLower(strings.TrimSpace(target.Region)))
 			if err != nil {
-				return runtime.TargetConfig{}, err
+				return runtime.TargetConfig{}, false, err
 			}
 			registry = host
 		}
+		discoverRepositories = repository == ""
 	case oci.ProviderHarbor:
 		identity, err := harbor.RepositoryIdentity(target.BaseURL, repository)
 		if err != nil {
-			return runtime.TargetConfig{}, err
+			return runtime.TargetConfig{}, false, err
 		}
 		registry = identity.Registry
 		repository = identity.Repository
@@ -293,7 +334,7 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		host := firstNonBlank(target.RegistryHost, registry)
 		identity, err := gar.RepositoryIdentity(host, repository)
 		if err != nil {
-			return runtime.TargetConfig{}, err
+			return runtime.TargetConfig{}, false, err
 		}
 		registry = identity.Registry
 		repository = identity.Repository
@@ -301,29 +342,33 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		host := firstNonBlank(target.RegistryHost, registry)
 		identity, err := acr.RepositoryIdentity(host, repository)
 		if err != nil {
-			return runtime.TargetConfig{}, err
+			return runtime.TargetConfig{}, false, err
 		}
 		registry = identity.Registry
 		repository = identity.Repository
 	default:
-		return runtime.TargetConfig{}, fmt.Errorf("unsupported provider %q", target.Provider)
+		return runtime.TargetConfig{}, false, fmt.Errorf("unsupported provider %q", target.Provider)
 	}
 	// The host validator requires a source URI on every fact; fail fast on a
 	// blank one instead of emitting facts the host must reject.
-	if strings.TrimSpace(target.SourceURI) == "" {
-		return runtime.TargetConfig{}, fmt.Errorf("source_uri is required")
+	if sourceURI == "" {
+		return runtime.TargetConfig{}, false, fmt.Errorf("source_uri is required")
+	}
+	authMode, hostMinted, err := validateTargetAuth(provider, discoverRepositories, target)
+	if err != nil {
+		return runtime.TargetConfig{}, false, err
 	}
 	username, err := envValue(getenv, target.UsernameEnv, "username_env")
 	if err != nil {
-		return runtime.TargetConfig{}, err
+		return runtime.TargetConfig{}, false, err
 	}
 	password, err := envValue(getenv, target.PasswordEnv, "password_env")
 	if err != nil {
-		return runtime.TargetConfig{}, err
+		return runtime.TargetConfig{}, false, err
 	}
 	bearerToken, err := envValue(getenv, target.BearerTokenEnv, "bearer_token_env")
 	if err != nil {
-		return runtime.TargetConfig{}, err
+		return runtime.TargetConfig{}, false, err
 	}
 	var assumeRole *runtime.AssumeRoleConfig
 	if target.AssumeRole != nil {
@@ -337,8 +382,10 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		Provider:             provider,
 		Registry:             registry,
 		BaseURL:              strings.TrimSpace(target.BaseURL),
+		APIBaseURL:           apiBaseURL,
 		RepositoryKey:        strings.TrimSpace(target.RepositoryKey),
 		Repository:           repository,
+		Org:                  org,
 		Region:               strings.TrimSpace(target.Region),
 		RegistryID:           strings.TrimSpace(target.RegistryID),
 		RegistryHost:         registry,
@@ -347,10 +394,10 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 		References:           target.References,
 		TagLimit:             target.TagLimit,
 		RepositoryLimit:      target.RepositoryLimit,
-		DiscoverRepositories: provider == oci.ProviderECR && repository == "",
+		DiscoverRepositories: discoverRepositories,
 		Visibility:           oci.Visibility(strings.TrimSpace(target.Visibility)),
-		AuthMode:             oci.AuthMode(strings.TrimSpace(target.AuthMode)),
-		SourceURI:            strings.TrimSpace(target.SourceURI),
+		AuthMode:             authMode,
+		SourceURI:            sourceURI,
 		Username:             username,
 		Password:             password,
 		BearerToken:          bearerToken,
@@ -364,7 +411,8 @@ func mapTarget(target targetJSON, getenv func(string) string) (runtime.TargetCon
 			InsecureSkipVerify: target.TLSInsecureSkipVerify,
 		},
 	}
-	return mapped.Validate()
+	validated, err := mapped.Validate()
+	return validated, hostMinted, err
 }
 
 // decodeReason keeps a JSON decode failure to its reason without echoing

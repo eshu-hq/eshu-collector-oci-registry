@@ -37,8 +37,9 @@ config:
   # The host forwards this map verbatim per claim and may add the standard
   # envelope keys alongside "targets": a top-level "limits" object with the
   # same four bounds below (snake_case or camelCase; a target's own bounds
-  # win where set) and the host-minted "host_github_app_token" object, which
-  # this collector accepts and ignores. Any other top-level key fails closed.
+  # win where set) and the host-minted "host_github_app_token" object
+  # ({token, scope_id}), which GHCR targets with auth_mode: host_minted spend
+  # and all other targets ignore. Any other top-level key fails closed.
   provider: dockerhub
   registry: registry-1.docker.io
   repository: library/busybox
@@ -51,8 +52,12 @@ config:
   # bearer_token_env: OCI_REGISTRY_TOKEN
   # Optional explicit scope guard (must match the derived scope ID):
   # scope_id: oci-registry://123456789012.dkr.ecr.us-east-1.amazonaws.com
-  # Optional account-wide ECR discovery cap (default 500, max 2000; omit repository):
+  # Optional multi-repository discovery cap (default 500, max 2000; omit repository):
   # repository_limit: 500
+  # Optional GHCR org-wide container-package discovery (provider: ghcr; omit repository):
+  # org: example-org
+  # auth_mode: host_minted # or configure bearer_token_env: GHCR_TOKEN
+  # api_base_url: https://api.github.com
   # Optional cross-account ECR STS role assumption (provider: ecr only):
   # assume_role:
   #   mode: central_assume_role

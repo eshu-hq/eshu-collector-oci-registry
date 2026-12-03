@@ -23,9 +23,14 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 )
 
-type providerFactory struct{}
+type providerFactory struct {
+	httpClient *http.Client
+}
 
-func (providerFactory) Client(ctx context.Context, target runtime.TargetConfig) (runtime.RegistryClient, error) {
+func (f providerFactory) httpClientFor(target runtime.TargetConfig) (*http.Client, error) {
+	if f.httpClient != nil {
+		return f.httpClient, nil
+	}
 	// Resolve the per-target HTTP client once so every provider honors any
 	// configured custom-CA trust (for example a localhost registry:2 over TLS).
 	// The resolved tls_mode is a low-cardinality value safe to surface to an
@@ -34,6 +39,14 @@ func (providerFactory) Client(ctx context.Context, target runtime.TargetConfig) 
 	httpClient, _, err := target.HTTPClient()
 	if err != nil {
 		return nil, fmt.Errorf("resolve OCI registry TLS client (tls_mode=%s): %w", target.TLSMode(), err)
+	}
+	return httpClient, nil
+}
+
+func (f providerFactory) Client(ctx context.Context, target runtime.TargetConfig) (runtime.RegistryClient, error) {
+	httpClient, err := f.httpClientFor(target)
+	if err != nil {
+		return nil, err
 	}
 	switch target.Provider {
 	case oci.ProviderDockerHub:
@@ -45,10 +58,11 @@ func (providerFactory) Client(ctx context.Context, target runtime.TargetConfig) 
 		})
 	case oci.ProviderGHCR:
 		return ghcr.NewDistributionClient(ctx, ghcr.Config{
-			Repository: target.Repository,
-			Username:   target.Username,
-			Password:   target.Password,
-			Client:     httpClient,
+			Repository:  target.Repository,
+			Username:    target.Username,
+			Password:    target.Password,
+			BearerToken: target.BearerToken,
+			Client:      httpClient,
 		})
 	case oci.ProviderJFrog:
 		return jfrog.NewDistributionClient(jfrog.Config{
@@ -93,19 +107,47 @@ func (providerFactory) Client(ctx context.Context, target runtime.TargetConfig) 
 	}
 }
 
-func (providerFactory) DiscoverRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+func (f providerFactory) DiscoverRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
 	switch target.Provider {
 	case oci.ProviderECR:
-		return discoverECRRepositories(ctx, target)
+		return f.discoverECRRepositories(ctx, target)
+	case oci.ProviderGHCR:
+		return f.discoverGHCRRepositories(ctx, target)
 	default:
 		return runtime.RepositoryDiscovery{}, fmt.Errorf("repository discovery is not supported for OCI registry provider %q", target.Provider)
 	}
 }
 
-func discoverECRRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
-	httpClient, _, err := target.HTTPClient()
+func (f providerFactory) discoverGHCRRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+	httpClient, err := f.httpClientFor(target)
 	if err != nil {
-		return runtime.RepositoryDiscovery{}, fmt.Errorf("resolve OCI registry TLS client (tls_mode=%s): %w", target.TLSMode(), err)
+		return runtime.RepositoryDiscovery{}, err
+	}
+	repos, truncated, err := ghcr.DiscoverOrgPackages(ctx, ghcr.DiscoverConfig{
+		Org:         target.Org,
+		APIBaseURL:  target.APIBaseURL,
+		BearerToken: target.BearerToken,
+		Username:    target.Username,
+		Password:    target.Password,
+		Client:      httpClient,
+		Limit:       target.RepositoryLimit,
+	})
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	// GHCR mints repository-scoped pull tokens via https://ghcr.io/token, so
+	// Client stays nil and each worker acquires a per-repository client through
+	// ClientFactory.Client.
+	return runtime.RepositoryDiscovery{
+		Repositories: repos,
+		Truncated:    truncated,
+	}, nil
+}
+
+func (f providerFactory) discoverECRRepositories(ctx context.Context, target runtime.TargetConfig) (runtime.RepositoryDiscovery, error) {
+	httpClient, err := f.httpClientFor(target)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
 	}
 	cfg, err := loadECRAWSConfig(ctx, target)
 	if err != nil {

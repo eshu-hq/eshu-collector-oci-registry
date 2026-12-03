@@ -5,10 +5,13 @@ package runtime
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 )
 
@@ -22,6 +25,13 @@ const (
 	// AssumeRoleModeCentral is the supported cross-account AWS STS role
 	// assumption mode.
 	AssumeRoleModeCentral = "central_assume_role"
+
+	// AuthModeHostMinted marks a GHCR target whose Bearer credential is
+	// injected per claim by the extension host under config.host_github_app_token.
+	// Emitted oci_registry.repository facts map this mode to oci.AuthModeCredentialed.
+	AuthModeHostMinted = "host_minted"
+
+	ghcrRegistryHost = "ghcr.io"
 )
 
 var (
@@ -56,13 +66,15 @@ type Config struct {
 
 // TargetConfig describes one bounded OCI registry scan target: either a single
 // repository or a registry-wide discovery target (for example account-wide ECR
-// discovery when Repository is blank).
+// discovery when Repository is blank, or org-wide GHCR discovery when Org is set).
 type TargetConfig struct {
 	Provider             oci.Provider
 	Registry             string
 	BaseURL              string
+	APIBaseURL           string
 	RepositoryKey        string
 	Repository           string
+	Org                  string
 	Region               string
 	RegistryID           string
 	RegistryHost         string
@@ -93,13 +105,18 @@ type TargetConfig struct {
 }
 
 // IsDiscoveryTarget reports whether this target enumerates repositories across
-// a registry/account scope instead of scanning one explicit repository.
+// a registry/account/organization scope instead of scanning one explicit
+// repository.
 func (t TargetConfig) IsDiscoveryTarget() bool {
 	if t.DiscoverRepositories {
 		return true
 	}
-	return oci.Provider(strings.TrimSpace(string(t.Provider))) == oci.ProviderECR &&
-		strings.Trim(strings.TrimSpace(t.Repository), "/") == ""
+	provider := oci.Provider(strings.TrimSpace(string(t.Provider)))
+	repo := strings.Trim(strings.TrimSpace(t.Repository), "/")
+	if provider == oci.ProviderECR && repo == "" {
+		return true
+	}
+	return provider == oci.ProviderGHCR && strings.TrimSpace(t.Org) != "" && repo == ""
 }
 
 // Validate normalizes and validates one target configuration.
@@ -143,9 +160,29 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		return TargetConfig{}, fmt.Errorf("registry is required")
 	}
 	repository := strings.Trim(strings.TrimSpace(t.Repository), "/")
+	org := strings.ToLower(strings.TrimSpace(t.Org))
+	apiBaseURL := strings.TrimSpace(t.APIBaseURL)
 	region := strings.ToLower(strings.TrimSpace(t.Region))
 	registryID := strings.TrimSpace(t.RegistryID)
-	discover := t.DiscoverRepositories || (provider == oci.ProviderECR && repository == "")
+
+	if org != "" && provider != oci.ProviderGHCR {
+		return TargetConfig{}, fmt.Errorf("org is only supported for ghcr targets")
+	}
+	if apiBaseURL != "" && provider != oci.ProviderGHCR {
+		return TargetConfig{}, fmt.Errorf("api_base_url is only supported for ghcr targets")
+	}
+	if org != "" && repository != "" {
+		return TargetConfig{}, fmt.Errorf("org and repository cannot both be configured")
+	}
+	if apiBaseURL != "" {
+		if err := validateGHCRAPIBaseURL(apiBaseURL); err != nil {
+			return TargetConfig{}, err
+		}
+	}
+
+	discover := t.DiscoverRepositories ||
+		(provider == oci.ProviderECR && repository == "") ||
+		(provider == oci.ProviderGHCR && org != "")
 
 	hostAccount, hostRegion, hasPrivateECRHost := ecrPrivateHostParts(registry)
 	if provider == oci.ProviderECR && hasPrivateECRHost && region != "" && hostRegion != region {
@@ -153,26 +190,51 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 	}
 
 	if discover {
-		if provider != oci.ProviderECR {
-			return TargetConfig{}, fmt.Errorf("multi-repository discovery is only supported for ecr targets")
-		}
-		if repository != "" {
-			return TargetConfig{}, fmt.Errorf("repository must be blank for multi-repository discovery targets")
-		}
-		if region == "" {
-			return TargetConfig{}, fmt.Errorf("region is required for ecr repository discovery")
-		}
-		if !hasPrivateECRHost {
-			return TargetConfig{}, fmt.Errorf("ecr repository discovery requires a private ECR registry host")
-		}
-		if registryID != "" && registryID != hostAccount {
-			return TargetConfig{}, fmt.Errorf("registry_id does not match ecr registry host account")
-		}
-		if registryID == "" {
-			registryID = hostAccount
+		switch provider {
+		case oci.ProviderECR:
+			if repository != "" {
+				return TargetConfig{}, fmt.Errorf("repository must be blank for multi-repository discovery targets")
+			}
+			if region == "" {
+				return TargetConfig{}, fmt.Errorf("region is required for ecr repository discovery")
+			}
+			if !hasPrivateECRHost {
+				return TargetConfig{}, fmt.Errorf("ecr repository discovery requires a private ECR registry host")
+			}
+			if registryID != "" && registryID != hostAccount {
+				return TargetConfig{}, fmt.Errorf("registry_id does not match ecr registry host account")
+			}
+			if registryID == "" {
+				registryID = hostAccount
+			}
+		case oci.ProviderGHCR:
+			if repository != "" {
+				return TargetConfig{}, fmt.Errorf("repository must be blank for multi-repository discovery targets")
+			}
+			normalizedOrg, err := validateGHCROrg(org)
+			if err != nil {
+				return TargetConfig{}, err
+			}
+			org = normalizedOrg
+			if oci.NormalizeRegistry(registry) != ghcrRegistryHost {
+				return TargetConfig{}, fmt.Errorf("ghcr repository discovery requires registry host %s", ghcrRegistryHost)
+			}
+		default:
+			return TargetConfig{}, fmt.Errorf("multi-repository discovery is only supported for ecr and ghcr targets")
 		}
 	} else if repository == "" {
 		return TargetConfig{}, fmt.Errorf("repository is required")
+	}
+
+	authMode := oci.AuthMode(strings.TrimSpace(string(t.AuthMode)))
+	if authMode == oci.AuthMode(AuthModeHostMinted) {
+		if provider != oci.ProviderGHCR {
+			return TargetConfig{}, fmt.Errorf("auth_mode %q is only supported for ghcr targets", AuthModeHostMinted)
+		}
+		authMode = oci.AuthModeCredentialed
+	}
+	if discover && provider == oci.ProviderGHCR && authMode == oci.AuthModeAnonymous {
+		return TargetConfig{}, fmt.Errorf("ghcr repository discovery does not support anonymous auth_mode")
 	}
 
 	tagLimit := t.TagLimit
@@ -215,8 +277,10 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		Provider:             provider,
 		Registry:             registry,
 		BaseURL:              strings.TrimSpace(t.BaseURL),
+		APIBaseURL:           apiBaseURL,
 		RepositoryKey:        strings.TrimSpace(t.RepositoryKey),
 		Repository:           repository,
+		Org:                  org,
 		Region:               region,
 		RegistryID:           registryID,
 		RegistryHost:         strings.TrimSpace(t.RegistryHost),
@@ -227,7 +291,7 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		RepositoryLimit:      repositoryLimit,
 		DiscoverRepositories: discover,
 		Visibility:           t.Visibility,
-		AuthMode:             t.AuthMode,
+		AuthMode:             authMode,
 		SourceURI:            strings.TrimSpace(t.SourceURI),
 		Username:             strings.TrimSpace(t.Username),
 		Password:             t.Password,
@@ -308,14 +372,78 @@ func (t TargetConfig) identity() oci.RepositoryIdentity {
 	}
 }
 
+func validateGHCROrg(raw string) (string, error) {
+	org := strings.ToLower(strings.TrimSpace(raw))
+	if org == "" {
+		return "", fmt.Errorf("org is required for ghcr repository discovery")
+	}
+	if strings.ContainsAny(org, "/\\") {
+		return "", fmt.Errorf("ghcr org must not contain slashes")
+	}
+	if strings.ContainsFunc(org, unicode.IsSpace) {
+		return "", fmt.Errorf("ghcr org must not contain whitespace")
+	}
+	if !isValidGHCRPathSegment(org) {
+		return "", fmt.Errorf("ghcr org must be a valid path segment")
+	}
+	return org, nil
+}
+
+func isValidGHCRPathSegment(segment string) bool {
+	if segment == "" || segment == "." || segment == ".." {
+		return false
+	}
+	for _, r := range segment {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9':
+		case r == '-', r == '_', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func validateGHCRAPIBaseURL(raw string) error {
+	parsed, err := httpx.ParseBaseURL("ghcr", raw)
+	if err != nil {
+		return err
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("ghcr api_base_url must not include query or fragment")
+	}
+	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+		return fmt.Errorf("ghcr api_base_url must use https for non-loopback hosts")
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.TrimSpace(host)
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // ScopeID returns the stable scope ID for the target: the normalized
-// repository identity for single-repository targets or the normalized registry
-// scope (oci-registry://<registry>) for account-wide discovery targets.
+// repository identity for single-repository targets, oci-registry://<registry>
+// for account-wide ECR discovery targets, or oci-registry://<registry>/<org>
+// for organization-wide GHCR discovery targets.
 func (t TargetConfig) ScopeID() (string, error) {
 	if t.IsDiscoveryTarget() {
 		registry := oci.NormalizeRegistry(t.Registry)
 		if registry == "" {
 			return "", fmt.Errorf("oci repository registry must not be blank")
+		}
+		if oci.Provider(strings.TrimSpace(string(t.Provider))) == oci.ProviderGHCR {
+			org, err := validateGHCROrg(t.Org)
+			if err != nil {
+				return "", err
+			}
+			return "oci-registry://" + registry + "/" + org, nil
 		}
 		return "oci-registry://" + registry, nil
 	}
