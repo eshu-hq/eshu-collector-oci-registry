@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
@@ -26,16 +28,30 @@ const (
 	// FailureResultBudget marks an encoded result past its size bound.
 	FailureResultBudget = "result_budget_exceeded"
 
+	// DetailGHCROrgPackagesRejectedCheckTokenType is the fixed-vocabulary
+	// diagnostic detail logged when GitHub's Packages REST API rejects org
+	// package discovery with HTTP 400 (commonly caused by passing a GitHub App
+	// installation token where GitHub requires a classic PAT with
+	// read:packages).
+	DetailGHCROrgPackagesRejectedCheckTokenType = "ghcr_org_packages_rejected_check_token_type"
+	// DetailGHCROrgPackagesForbiddenCheckPackagesRead is the fixed-vocabulary
+	// diagnostic detail logged when GitHub's Packages REST API denies org
+	// package discovery with HTTP 403 (missing packages: read / read:packages
+	// scope or repository access).
+	DetailGHCROrgPackagesForbiddenCheckPackagesRead = "ghcr_org_packages_forbidden_check_packages_read"
+
 	defaultRetryAfterSeconds          = 30
 	defaultRateLimitRetryAfterSeconds = 60
 )
 
-// Failure describes one bounded claim failure: the class and operation tokens
-// are fixed vocabularies and never carry URLs, bodies, or credentials. Classes
-// reuse the core registry failure vocabulary so host status surfaces stay
-// consistent between the in-tree and extracted collectors.
+// Failure describes one bounded claim failure: the class, detail, and
+// operation tokens are fixed vocabularies and never carry URLs, bodies, or
+// credentials. Classes reuse the core registry failure vocabulary so host
+// status surfaces stay consistent between the in-tree and extracted
+// collectors.
 type Failure struct {
 	Class      string
+	Detail     string
 	Operation  string
 	HTTPStatus int
 	Terminal   bool
@@ -66,6 +82,7 @@ func classifyFailure(ctx context.Context, err error) Failure {
 				failure.Operation = provider.FailureOperation()
 			}
 		}
+		failure.Detail = failureDetail(failure.Operation, failure.HTTPStatus)
 		return failure
 	}
 	var registryErr regfail.RegistryFailure
@@ -75,10 +92,16 @@ func classifyFailure(ctx context.Context, err error) Failure {
 			class = regfail.RegistryFailureTerminal
 		}
 		// The distribution client stamps the bounded endpoint token and any
-		// provider retry guidance on the nested HTTP error.
+		// provider retry guidance on the nested HTTP error. Fall back to the
+		// bounded operation token in RegistryFailure.Details when no nested
+		// HTTPError is present (for example, AWS SDK failures).
 		var nested httpx.HTTPError
 		_ = errors.As(err, &nested)
-		failure := Failure{Class: class, Operation: nested.Operation}
+		operation := nested.Operation
+		if operation == "" {
+			operation = operationFromDetails(registryErr.FailureDetails())
+		}
+		failure := Failure{Class: class, Operation: operation}
 		if nested.RetryAfterDelay() > 0 {
 			failure.RetryAfter = nested.RetryAfterDelay()
 		}
@@ -96,6 +119,33 @@ func classifyFailure(ctx context.Context, err error) Failure {
 		return Failure{Class: regfail.RegistryFailureCanceled, Terminal: true}
 	}
 	return Failure{Class: regfail.RegistryFailureTerminal, Terminal: true}
+}
+
+// failureDetail maps a fixed-vocabulary (operation, httpStatus) pair to a
+// static diagnostic hint token safe for operator logs. Unknown combinations
+// return "".
+func failureDetail(operation string, httpStatus int) string {
+	if operation == "list_org_packages" {
+		switch httpStatus {
+		case http.StatusBadRequest:
+			return DetailGHCROrgPackagesRejectedCheckTokenType
+		case http.StatusForbidden:
+			return DetailGHCROrgPackagesForbiddenCheckPackagesRead
+		}
+	}
+	return ""
+}
+
+// operationFromDetails extracts the bounded operation token from a
+// space-separated RegistryFailure.Details string (for example
+// "provider=ghcr operation=list_org_packages").
+func operationFromDetails(details string) string {
+	for _, field := range strings.Fields(details) {
+		if op, ok := strings.CutPrefix(field, "operation="); ok && op != "" && op != "unknown" {
+			return op
+		}
+	}
+	return ""
 }
 
 // ociStatusPolicy maps HTTP statuses to the OCI failure vocabulary. Auth

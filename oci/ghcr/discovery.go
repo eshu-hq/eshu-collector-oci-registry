@@ -63,10 +63,18 @@ type githubPackage struct {
 }
 
 // DiscoverOrgPackages lists container packages belonging to a GitHub
-// organization through the paginated GitHub Packages REST API. It returns
+// organization through the paginated GitHub Packages REST API
+// (GET /orgs/{org}/packages?package_type=container). It returns
 // deterministically sorted, deduplicated "<org>/<package>" repository names
 // capped to cfg.Limit (defaulting to 500 when <= 0), along with a truncated
 // flag reporting whether more packages existed past the bound.
+//
+// GitHub's Packages REST API can reject GitHub App installation tokens with
+// HTTP 400 (classified as registry_terminal_failure) or HTTP 403 when
+// packages:read / repository access is missing (classified as
+// registry_auth_denied); callers hitting HTTP 400 on App tokens must use a
+// classic PAT with read:packages. Every failure preserves operation
+// "list_org_packages" and omits URLs, response bodies, org names, and tokens.
 func DiscoverOrgPackages(ctx context.Context, cfg DiscoverConfig) ([]string, bool, error) {
 	org, err := OrgName(cfg.Org)
 	if err != nil {
@@ -277,6 +285,15 @@ func discoverStatusError(response *http.Response) error {
 }
 
 func terminalDiscoverFailure(cause error) error {
+	var httpErr httpx.HTTPError
+	if !errors.As(cause, &httpErr) || httpErr.Operation == "" {
+		cause = httpx.HTTPError{
+			Provider:  "ghcr",
+			Message:   "discovery failed",
+			Operation: discoverOperation,
+			Cause:     cause,
+		}
+	}
 	return regfail.RegistryFailure{
 		Class:   regfail.RegistryFailureTerminal,
 		Message: "registry collector failed: " + regfail.RegistryFailureTerminal,

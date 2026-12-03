@@ -12,7 +12,8 @@ failure class, such as `registry_rate_limited`, `invalid_config`, or
 fact counts, and `retry_after_seconds` (the wait it asks for before a
 retry), but the worker doesn't record or honour them yet, so no
 dashboard shows them. It also writes one JSON line per claim to stderr
-with the outcome, scope, failure class, step, HTTP status, and fact
+with the outcome, scope, failure class, bounded `detail` (when a
+fixed-vocabulary hint applies), operation, HTTP status, and fact
 count, and no addresses, bodies, or secrets. The host keeps only the
 byte count and drops the text, so that line helps only in a local run
 (`collector --sdk-stdio < request.json`) or in tests. This collector
@@ -29,10 +30,10 @@ Terminal:
 
 | Class | What happened |
 | --- | --- |
-| `invalid_config` | The activation config can't run |
-| `registry_auth_denied` | The registry refused the login (HTTP 401 or 403, including missing `packages: read` on GHCR org discovery) or a `host_minted` GHCR target had a missing, empty, or scope-mismatched `host_github_app_token` |
-| `registry_not_found` | The repository doesn't exist there (HTTP 404) |
-| `registry_terminal_failure` | Any other non-retryable registry failure |
+| `invalid_config` | The activation config can't run (malformed target, conflicting fields, or an unset `*_env` reference) |
+| `registry_auth_denied` | The registry refused the login (HTTP 401 or 403, including `list_org_packages` 403 with `detail: ghcr_org_packages_forbidden_check_packages_read` for missing `packages: read` / repository access, or `fetch_token` 403 on `ghcr.io`) or a `host_minted` GHCR target had a missing, empty, or scope-mismatched `host_github_app_token` (`operation: resolve_host_token`) |
+| `registry_not_found` | The repository or GHCR organization doesn't exist there (HTTP 404) |
+| `registry_terminal_failure` | Any other non-retryable registry failure, including HTTP 400 from GitHub's Packages REST API (`operation: list_org_packages`, `http_status: 400`, `detail: ghcr_org_packages_rejected_check_token_type` — e.g. when a GitHub App installation token is rejected and a classic PAT with `read:packages` via `bearer_token_env` is required) and malformed or cross-origin discovery pagination/redirects |
 | `registry_canceled` | The claim's context was cancelled |
 | `record_budget_exceeded` | Past the fact-count bound |
 | `payload_budget_exceeded` | One fact past its payload-size bound |

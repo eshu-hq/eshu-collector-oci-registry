@@ -94,7 +94,7 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 		var regErr regfail.RegistryFailure
 		if errors.As(err, &regErr) {
 			failure := classifyFailure(ctx, err)
-			h.logFailure(claim, failure.Class, failure.Operation, failure.HTTPStatus)
+			h.logFailure(claim, failure)
 			return failureResult(claim, started, failure, 0), nil
 		}
 		h.logConfigFailure(claim, err)
@@ -111,7 +111,7 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 	runCtx, cancel, ok := claimContext(ctx, claim, started, limits)
 	defer cancel()
 	if !ok {
-		h.logFailure(claim, FailureClaimDeadline, "", 0)
+		h.logFailure(claim, Failure{Class: FailureClaimDeadline})
 		return failureResult(claim, started, Failure{Class: FailureClaimDeadline}, 0), nil
 	}
 	factory := h.NewClient
@@ -140,7 +140,7 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 			failure = Failure{Class: FailureClaimDeadline}
 		}
 		latency := h.now().Sub(started)
-		h.logFailure(claim, failure.Class, failure.Operation, failure.HTTPStatus)
+		h.logFailure(claim, failure)
 		return failureResult(claim, started, failure, latency), nil
 	}
 	if !matched {
@@ -157,7 +157,7 @@ func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, s
 	}
 	facts := collected.Facts
 	if class := checkBudgets(facts, limits); class != "" {
-		h.logFailure(claim, class, "", 0)
+		h.logFailure(claim, Failure{Class: class})
 		return budgetResult(claim, started, class)
 	}
 	partial, warnings := degradedCoverage(facts)
@@ -188,7 +188,7 @@ func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, s
 		})
 	}
 	if encoded, err := json.Marshal(result); err != nil || len(encoded) > limits.MaxResultBytes {
-		h.logFailure(claim, FailureResultBudget, "", 0)
+		h.logFailure(claim, Failure{Class: FailureResultBudget})
 		return budgetResult(claim, started, FailureResultBudget)
 	}
 	h.logSuccess(claim, result)
@@ -302,11 +302,11 @@ type logLine struct {
 	Facts        int    `json:"facts,omitempty"`
 }
 
-func (h Handler) logFailure(claim sdk.Claim, class string, operation string, status int) {
+func (h Handler) logFailure(claim sdk.Claim, failure Failure) {
 	h.emit(logLine{
 		Event: "oci_registry.claim", Outcome: "failure", ScopeID: claim.Scope.ID, GenerationID: claim.GenerationID,
-		WorkItemID: claim.WorkItemID, Attempt: claim.Attempt, FailureClass: class, Operation: operation,
-		HTTPStatus: status,
+		WorkItemID: claim.WorkItemID, Attempt: claim.Attempt, FailureClass: failure.Class, Detail: failure.Detail,
+		Operation: failure.Operation, HTTPStatus: failure.HTTPStatus,
 	})
 }
 
