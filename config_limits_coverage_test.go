@@ -273,12 +273,13 @@ func TestResolveTargetWrapsTargetErrors(t *testing.T) {
 		t.Fatalf("resolveTarget() error = %v, want the targets[0] wrap", err)
 	}
 
-	// ECR maps without a repository check, so the scope identity step is
-	// the one that rejects the blank repository.
+	// An explicit scope_id that disagrees with the derived ECR scope fails
+	// closed under targets[0].
 	_, _, err = resolveTarget(map[string]any{
 		"provider":    "ecr",
 		"registry_id": "123456789012",
 		"region":      "us-east-1",
+		"scope_id":    "oci-registry://999999999999.dkr.ecr.us-east-1.amazonaws.com",
 		"source_uri":  "urn:test:x",
 	}, "scope", blankGetenv)
 	if err == nil || !strings.Contains(err.Error(), "targets[0]") {

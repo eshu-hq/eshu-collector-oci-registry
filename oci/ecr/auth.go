@@ -5,13 +5,11 @@ package ecr
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
-	"github.com/aws/smithy-go"
 )
 
 // AuthorizationTokenAPI is the narrow ECR API used to mint Distribution
@@ -44,7 +42,7 @@ func GetDistributionCredentials(
 
 	output, err := client.GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
 	if err != nil {
-		return DistributionCredentials{}, fmt.Errorf("get ecr authorization token: %w", safeAuthorizationError(err))
+		return DistributionCredentials{}, fmt.Errorf("get ecr authorization token: %w", safeAWSError(ctx, "ecr", "get_authorization_token", err))
 	}
 	if output == nil || len(output.AuthorizationData) == 0 {
 		return DistributionCredentials{}, fmt.Errorf("get ecr authorization token: no authorization data")
@@ -60,18 +58,4 @@ func GetDistributionCredentials(
 		Password:      password,
 		ProxyEndpoint: strings.TrimRight(awsv2.ToString(data.ProxyEndpoint), "/"),
 	}, nil
-}
-
-func safeAuthorizationError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
-		return fmt.Errorf("aws ecr api error code=%s fault=%s", apiErr.ErrorCode(), apiErr.ErrorFault())
-	}
-	return fmt.Errorf("aws ecr authorization request failed")
 }

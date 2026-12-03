@@ -6,8 +6,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-
-	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 )
 
 // ScanClaim scans the configured target whose scope ID matches the claimed
@@ -46,9 +44,5 @@ func (s *Source) ScanClaim(ctx context.Context, scopeID, generationID string, fe
 }
 
 func targetScopeID(target TargetConfig) (string, error) {
-	identity, err := oci.NormalizeRepositoryIdentity(target.identity())
-	if err != nil {
-		return "", err
-	}
-	return identity.ScopeID, nil
+	return target.ScopeID()
 }

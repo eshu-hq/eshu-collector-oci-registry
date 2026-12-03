@@ -15,9 +15,12 @@ guessing.
 
 | Target key | What it does |
 | --- | --- |
-| `provider` | Registry flavour, for example `dockerhub` |
-| `registry`, `repository` | Registry host and repository path, for example `registry-1.docker.io` and `library/busybox` |
-| `tag_limit` | Most tags to read in one claim |
+| `provider` | Registry flavour, for example `dockerhub` or `ecr` |
+| `registry`, `repository` | Registry host and repository path, for example `registry-1.docker.io` and `library/busybox`. On `ecr`, omitting `repository` enables account-wide repository discovery (`registry_id` + `region` or private ECR `registry` + `region`) |
+| `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery) |
+| `tag_limit` | Most tags to read per repository in one claim |
+| `repository_limit` | Most repositories to discover in account-wide mode (default `500`, max `2000`) |
+| `assume_role` | Optional ECR-only cross-account AWS STS role config (`mode: central_assume_role`, `role_arn`, `external_id`); the IAM role account ID must match the target ECR account |
 | `visibility`, `auth_mode` | Whether the repository is public or private, and how to log in (for example `anonymous` for a public read) |
 | `source_uri` | Required source address recorded on every fact; a blank value fails fast |
 | `username_env`, `password_env`, `bearer_token_env` | Names of environment variables that hold the login, see below |
@@ -42,7 +45,9 @@ Secrets never go in the config file. `username_env`, `password_env`,
 and `bearer_token_env` name environment variables the worker process
 already has, and each value must be a plain variable name. For Amazon
 ECR, short-lived registry credentials are minted per claim from the
-worker's AWS credentials instead, so you don't wire those by hand.
+worker's AWS credentials (or via `assume_role` with
+`mode: central_assume_role`, `role_arn`, and `external_id` for cross-account
+reads), so you don't wire those by hand.
 Public repositories can use `auth_mode: anonymous` with no login at
 all. Either way, secret values never appear in facts, source
 addresses, logs, or status messages.
@@ -86,7 +91,12 @@ the SDK repo shows up as a related repo in the README.
 | Module | Version |
 | --- | --- |
 | Go | `1.26.11` |
-| `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.1` |
-| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.6` |
-| `github.com/aws/aws-sdk-go-v2` (+ `config`, `service/ecr`) | `v1.47.4` (ECR login only) |
+| `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
+| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.19.0.20261203170647-732342ee5fe1` |
+| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, and repository discovery) |
+| `github.com/aws/aws-sdk-go-v2/config` | `v1.33.17` |
+| `github.com/aws/aws-sdk-go-v2/credentials` | `v1.20.17` |
+| `github.com/aws/aws-sdk-go-v2/service/ecr` | `v1.67.5` |
+| `github.com/aws/aws-sdk-go-v2/service/sts` | `v1.51.9` |
+| `github.com/aws/smithy-go` | `v1.28.8` |
 | `gopkg.in/yaml.v3` | `v3.0.1` |

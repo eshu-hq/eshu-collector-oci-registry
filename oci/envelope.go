@@ -61,7 +61,7 @@ func NewRepositoryEnvelope(observation RepositoryObservation) (sdk.Fact, error) 
 	}); err != nil {
 		return sdk.Fact{}, err
 	}
-	return newEnvelope(repository, FactKindRepository, SchemaVersion, repository.RepositoryID, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, repository.RepositoryID, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindRepository, SchemaVersion, repository.RepositoryID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, repository.RepositoryID, payload), nil
 }
 
 // NewTagObservationEnvelope builds the durable mutable tag observation fact.
@@ -125,7 +125,7 @@ func NewTagObservationEnvelope(observation TagObservation) (sdk.Fact, error) {
 		"repository_id": repository.RepositoryID,
 		"tag":           tag,
 	})
-	return newEnvelope(repository, FactKindTagObservation, SchemaVersion, stableKey, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, repository.RepositoryID+"#"+tag, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindTagObservation, SchemaVersion, stableKey, observation.GenerationID, observation.ObservedAt, observation.SourceURI, repository.RepositoryID+"#"+tag, payload), nil
 }
 
 // NewManifestEnvelope builds the durable image manifest fact for one digest.
@@ -160,7 +160,7 @@ func NewManifestEnvelope(observation ManifestObservation) (sdk.Fact, error) {
 	if annotations := redactedAnnotations(observation.Descriptor.Annotations); len(annotations) > 0 {
 		payload["annotations"] = annotations
 	}
-	return newEnvelope(repository, FactKindManifest, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindManifest, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
 }
 
 // NewImageIndexEnvelope builds the durable image index fact for one digest.
@@ -191,7 +191,7 @@ func NewImageIndexEnvelope(observation IndexObservation) (sdk.Fact, error) {
 	}); err != nil {
 		return sdk.Fact{}, err
 	}
-	return newEnvelope(repository, FactKindIndex, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindIndex, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
 }
 
 // NewDescriptorEnvelope builds the durable reusable descriptor fact.
@@ -219,7 +219,7 @@ func NewDescriptorEnvelope(observation DescriptorObservation) (sdk.Fact, error) 
 	}); err != nil {
 		return sdk.Fact{}, err
 	}
-	return newEnvelope(repository, FactKindDescriptor, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindDescriptor, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
 }
 
 // NewReferrerEnvelope builds the durable referrer fact for one subject and
@@ -277,10 +277,17 @@ func NewReferrerEnvelope(observation ReferrerObservation) (sdk.Fact, error) {
 	}); err != nil {
 		return sdk.Fact{}, err
 	}
-	return newEnvelope(repository, FactKindReferrer, SchemaVersion, stableKey, observation.GenerationID, observation.CollectorInstanceID, observation.FencingToken, observation.ObservedAt, observation.SourceURI, subjectDigest+"->"+referrer.Digest, payload), nil
+	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindReferrer, SchemaVersion, stableKey, observation.GenerationID, observation.ObservedAt, observation.SourceURI, subjectDigest+"->"+referrer.Digest, payload), nil
 }
 
-func newEnvelope(repository NormalizedRepositoryIdentity, factKind, schemaVersion, stableKey, generationID, collectorInstanceID string, fencingToken int64, observedAt time.Time, sourceURI, sourceRecordID string, payload map[string]any) sdk.Fact {
+func effectiveScopeID(override, fallback string) string {
+	if trimmed := strings.TrimSpace(override); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
+func newEnvelope(scopeID, factKind, schemaVersion, stableKey, generationID string, observedAt time.Time, sourceURI, sourceRecordID string, payload map[string]any) sdk.Fact {
 	return sdk.Fact{
 		Kind:             factKind,
 		SchemaVersion:    schemaVersion,
@@ -290,7 +297,7 @@ func newEnvelope(repository NormalizedRepositoryIdentity, factKind, schemaVersio
 		Payload:          payload,
 		SourceRef: sdk.SourceRef{
 			SourceSystem: CollectorKind,
-			ScopeID:      repository.ScopeID,
+			ScopeID:      scopeID,
 			GenerationID: generationID,
 			FactKey:      stableKey,
 			URI:          sanitizeURL(sourceURI),

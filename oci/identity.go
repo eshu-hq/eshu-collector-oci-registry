@@ -19,7 +19,7 @@ func NormalizeRepositoryIdentity(identity RepositoryIdentity) (NormalizedReposit
 	if provider == "" {
 		return NormalizedRepositoryIdentity{}, fmt.Errorf("oci repository provider must not be blank")
 	}
-	registry := normalizeRegistry(identity.Registry)
+	registry := NormalizeRegistry(identity.Registry)
 	if registry == "" {
 		return NormalizedRepositoryIdentity{}, fmt.Errorf("oci repository registry must not be blank")
 	}
@@ -60,7 +60,9 @@ func NormalizeDescriptorIdentity(identity DescriptorIdentity) (NormalizedDescrip
 	}, nil
 }
 
-func normalizeRegistry(raw string) string {
+// NormalizeRegistry strips URL scheme, userinfo, and trailing slashes from a
+// registry host/prefix while lowercasing the host segment.
+func NormalizeRegistry(raw string) string {
 	trimmed := strings.Trim(strings.TrimSpace(raw), "/")
 	if trimmed == "" {
 		return ""

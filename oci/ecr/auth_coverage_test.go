@@ -75,21 +75,21 @@ func TestGetDistributionCredentialsRejectsUndecodableToken(t *testing.T) {
 	}
 }
 
-// TestSafeAuthorizationErrorNilStaysNil covers the nil guard.
-func TestSafeAuthorizationErrorNilStaysNil(t *testing.T) {
+// TestSafeAWSErrorAuthNilStaysNil covers the nil guard.
+func TestSafeAWSErrorAuthNilStaysNil(t *testing.T) {
 	t.Parallel()
 
-	if err := safeAuthorizationError(nil); err != nil {
-		t.Fatalf("safeAuthorizationError(nil) = %v, want nil", err)
+	if err := safeAWSError(context.Background(), "ecr", "get_authorization_token", nil); err != nil {
+		t.Fatalf("safeAWSError(nil) = %v, want nil", err)
 	}
 }
 
-// TestSafeAuthorizationErrorPreservesCancellation covers the
+// TestSafeAWSErrorAuthPreservesCancellation covers the
 // context.Canceled identity branch.
-func TestSafeAuthorizationErrorPreservesCancellation(t *testing.T) {
+func TestSafeAWSErrorAuthPreservesCancellation(t *testing.T) {
 	t.Parallel()
 
-	if !errors.Is(safeAuthorizationError(context.Canceled), context.Canceled) {
-		t.Fatal("safeAuthorizationError(context.Canceled) did not preserve context error")
+	if !errors.Is(safeAWSError(context.Background(), "ecr", "get_authorization_token", context.Canceled), context.Canceled) {
+		t.Fatal("safeAWSError(context.Canceled) did not preserve context error")
 	}
 }
