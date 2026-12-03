@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/acr"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/dockerhub"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/ecr"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/gar"
@@ -168,7 +170,12 @@ func (f providerFactory) discoverECRRepositories(ctx context.Context, target run
 	if err != nil {
 		return runtime.RepositoryDiscovery{}, err
 	}
-	client, err := ecr.NewDistributionClient(ecrRegistryHost(target), credentials.Username, credentials.Password, httpClient)
+	host := ecrRegistryHost(target)
+	distClient, err := ecr.NewDistributionClient(host, credentials.Username, credentials.Password, httpClient)
+	if err != nil {
+		return runtime.RepositoryDiscovery{}, err
+	}
+	client, err := wrapECRClient(host, target, distClient, ecrClient)
 	if err != nil {
 		return runtime.RepositoryDiscovery{}, err
 	}
@@ -184,11 +191,39 @@ func newECRDistributionClient(ctx context.Context, target runtime.TargetConfig, 
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := ecr.GetDistributionCredentials(ctx, awsecr.NewFromConfig(cfg))
+	ecrClient := awsecr.NewFromConfig(cfg)
+	credentials, err := ecr.GetDistributionCredentials(ctx, ecrClient)
 	if err != nil {
 		return nil, err
 	}
-	return ecr.NewDistributionClient(ecrRegistryHost(target), credentials.Username, credentials.Password, httpClient)
+	host := ecrRegistryHost(target)
+	distClient, err := ecr.NewDistributionClient(host, credentials.Username, credentials.Password, httpClient)
+	if err != nil {
+		return nil, err
+	}
+	return wrapECRClient(host, target, distClient, ecrClient)
+}
+
+func wrapECRClient(
+	host string,
+	target runtime.TargetConfig,
+	distClient *distribution.Client,
+	ecrClient ecr.BatchGetImageAPI,
+) (runtime.RegistryClient, error) {
+	if strings.EqualFold(oci.NormalizeRegistry(host), ecr.PublicRegistryHost) {
+		return distClient, nil
+	}
+	return ecr.NewManifestClient(distClient, ecrClient, ecrRegistryID(target, host))
+}
+
+func ecrRegistryID(target runtime.TargetConfig, host string) string {
+	if id := strings.TrimSpace(target.RegistryID); id != "" {
+		return id
+	}
+	if id, ok := ecr.PrivateRegistryAccountID(host); ok {
+		return id
+	}
+	return ""
 }
 
 func loadECRAWSConfig(ctx context.Context, target runtime.TargetConfig) (awsv2.Config, error) {

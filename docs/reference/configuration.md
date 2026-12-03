@@ -110,7 +110,7 @@ the SDK repo shows up as a related repo in the README.
 | Go | `1.26.11` |
 | `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
 | `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.19.0.20261203170647-732342ee5fe1` |
-| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, and repository discovery) |
+| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, repository discovery, and private manifest fetches) |
 | `github.com/aws/aws-sdk-go-v2/config` | `v1.33.17` |
 | `github.com/aws/aws-sdk-go-v2/credentials` | `v1.20.17` |
 | `github.com/aws/aws-sdk-go-v2/service/ecr` | `v1.67.5` |

@@ -13,4 +13,8 @@
 // come from a fresh GetAuthorizationToken exchange, resolving the registry host
 // from the supplied options or the token-exchange proxy endpoint. It is the ECR
 // auth path for SBOM attestation oci_referrer fetches.
+//
+// NewManifestClient wraps a private ECR Distribution client so GetManifest
+// fetches manifests through ECR BatchGetImage and preserves ECR's canonical
+// imageId.imageDigest alongside the manifest body and media type.
 package ecr

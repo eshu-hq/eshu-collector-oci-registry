@@ -5,6 +5,9 @@ package collector
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +20,8 @@ import (
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/ecr"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 )
 
@@ -131,7 +136,10 @@ func TestProviderFactoryDiscoverRepositoriesECRReusesAssumeRoleAndAuthTokenOnce(
 		t.Fatalf("Repositories = %v, want %v", discovery.Repositories, want)
 	}
 	if discovery.Client == nil {
-		t.Fatal("Client = nil, want shared ECR Distribution client")
+		t.Fatal("Client = nil, want shared ECR ManifestClient")
+	}
+	if _, ok := discovery.Client.(*ecr.ManifestClient); !ok {
+		t.Fatalf("discovery.Client = %T, want *ecr.ManifestClient", discovery.Client)
 	}
 	if stsCalls.Load() != 1 {
 		t.Fatalf("STS AssumeRole calls = %d, want 1", stsCalls.Load())
@@ -222,5 +230,119 @@ func TestProviderFactoryDiscoverRepositoriesErrors(t *testing.T) {
 		TLS:      runtime.TLSConfig{CACertPath: filepath.Join(t.TempDir(), "missing.pem")},
 	}); err == nil || !strings.Contains(err.Error(), "resolve OCI registry TLS client") {
 		t.Fatalf("TLS error = %v", err)
+	}
+}
+
+func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *testing.T) {
+	const manifestBody = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`
+	sum := sha256.Sum256([]byte(manifestBody))
+	canonicalDigest := "sha256:" + hex.EncodeToString(sum[:])
+
+	var gotRegistryIDs []string
+	ecrServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		switch r.Header.Get("X-Amz-Target") {
+		case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
+			_, _ = w.Write([]byte(ecrSuccessBody(t)))
+		case "AmazonEC2ContainerRegistry_V20150921.BatchGetImage":
+			var req struct {
+				RegistryID     string `json:"registryId"`
+				RepositoryName string `json:"repositoryName"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode BatchGetImage request: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			gotRegistryIDs = append(gotRegistryIDs, req.RegistryID)
+			resp, err := json.Marshal(map[string]any{
+				"images": []map[string]any{{
+					"imageId":                map[string]any{"imageDigest": canonicalDigest, "imageTag": "v1"},
+					"imageManifest":          manifestBody,
+					"imageManifestMediaType": oci.MediaTypeOCIImageManifest,
+				}},
+			})
+			if err != nil {
+				t.Errorf("marshal BatchGetImage response: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(resp)
+		default:
+			t.Errorf("unexpected X-Amz-Target = %q", r.Header.Get("X-Amz-Target"))
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(ecrServer.Close)
+	pinAWSEnv(t, ecrServer.URL)
+
+	// Private ECR derives RegistryId from host when target.RegistryID is blank.
+	privateDerived, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+		Provider:   oci.ProviderECR,
+		Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+		Repository: "team/api",
+		Region:     "us-east-1",
+	})
+	if err != nil {
+		t.Fatalf("Client(private derived) error = %v", err)
+	}
+	if _, ok := privateDerived.(*ecr.ManifestClient); !ok {
+		t.Fatalf("private derived client = %T, want *ecr.ManifestClient", privateDerived)
+	}
+	resp, err := privateDerived.GetManifest(context.Background(), "team/api", "v1")
+	if err != nil {
+		t.Fatalf("GetManifest(private derived) error = %v", err)
+	}
+	if resp.Digest != canonicalDigest {
+		t.Fatalf("Digest = %q, want %q", resp.Digest, canonicalDigest)
+	}
+
+	// Private ECR with explicit RegistryID passes it through.
+	privateExplicit, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+		Provider:   oci.ProviderECR,
+		Registry:   "210987654321.dkr.ecr.us-east-1.amazonaws.com",
+		RegistryID: "210987654321",
+		Repository: "team/api",
+		Region:     "us-east-1",
+	})
+	if err != nil {
+		t.Fatalf("Client(private explicit) error = %v", err)
+	}
+	if _, err := privateExplicit.GetManifest(context.Background(), "team/api", "v1"); err != nil {
+		t.Fatalf("GetManifest(private explicit) error = %v", err)
+	}
+	if want := []string{"123456789012", "210987654321"}; !slices.Equal(gotRegistryIDs, want) {
+		t.Fatalf("BatchGetImage registryIds = %v, want %v", gotRegistryIDs, want)
+	}
+
+	// Custom non-private host with blank RegistryID omits registryId.
+	customHost, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+		Provider:   oci.ProviderECR,
+		Registry:   "ecr-proxy.example.com",
+		Repository: "team/api",
+		Region:     "us-east-1",
+	})
+	if err != nil {
+		t.Fatalf("Client(custom host) error = %v", err)
+	}
+	if _, err := customHost.GetManifest(context.Background(), "team/api", "v1"); err != nil {
+		t.Fatalf("GetManifest(custom host) error = %v", err)
+	}
+	if got := gotRegistryIDs[len(gotRegistryIDs)-1]; got != "" {
+		t.Fatalf("custom host registryId = %q, want empty", got)
+	}
+
+	// public.ecr.aws stays on plain *distribution.Client.
+	publicClient, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+		Provider:   oci.ProviderECR,
+		Registry:   ecr.PublicRegistryHost,
+		Repository: "bitnami/nginx",
+		Region:     "us-east-1",
+	})
+	if err != nil {
+		t.Fatalf("Client(public.ecr.aws) error = %v", err)
+	}
+	if _, ok := publicClient.(*distribution.Client); !ok {
+		t.Fatalf("public.ecr.aws client = %T, want *distribution.Client", publicClient)
 	}
 }
