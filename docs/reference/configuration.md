@@ -57,9 +57,14 @@ the host-injected `host_github_app_token` after verifying its `scope_id`,
 cannot be combined with static credential env keys, and fails closed
 with `registry_auth_denied` if missing or mismatched) or a static token
 via `bearer_token_env` (which must be exported and non-empty). Org-wide
-GHCR discovery (`org: example-org`) requires a credential with
-`packages: read` and emits `auth_mode: credentialed` on discovered
-repository facts.
+GHCR discovery (`org: example-org`) calls GitHub's Packages REST API
+(`GET /orgs/{org}/packages?package_type=container`) and emits
+`auth_mode: credentialed` on discovered repository facts. GitHub's
+Packages REST API can reject GitHub App installation tokens
+(`auth_mode: host_minted`) with HTTP `400` (or HTTP `403` when
+`packages: read` or repository access is missing); when org-wide
+discovery is rejected on App tokens, switch the target to a classic PAT
+with `read:packages` via `bearer_token_env`.
 Public repositories can use `auth_mode: anonymous` with no login at
 all. Either way, secret values never appear in facts, source
 addresses, logs, or status messages.

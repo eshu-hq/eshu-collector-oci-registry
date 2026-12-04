@@ -67,6 +67,13 @@ func TestClassifyFailureMapsRegistryFailures(t *testing.T) {
 	if got := retryAfterSeconds(rateLimited); got != 60 {
 		t.Fatalf("retryAfterSeconds() = %d, want the rate-limit default 60", got)
 	}
+	fromDetails := classifyFailure(context.Background(), regfail.RegistryFailure{
+		Class:   regfail.RegistryFailureAuthDenied,
+		Details: "provider=ecr operation=assume_role",
+	})
+	if fromDetails.Operation != "assume_role" || !fromDetails.Terminal {
+		t.Fatalf("fromDetails = %+v, want terminal operation=assume_role", fromDetails)
+	}
 }
 
 // TestClassifyFailureMapsTransportAndPlainErrors proves transient transport
