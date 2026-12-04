@@ -122,8 +122,38 @@ func TestManifestDigestClientCanonicalizesAllContentAddressedMediaTypes(t *testi
 				if resp.Digest != wantDigest {
 					t.Fatalf("Digest = %q, want %q", resp.Digest, wantDigest)
 				}
+				if resp.MediaType != mediaType {
+					t.Fatalf("MediaType = %q, want %q", resp.MediaType, mediaType)
+				}
 			})
 		}
+	}
+}
+
+func TestManifestDigestClientPromotesGenericHeaderWithDigestHeader(t *testing.T) {
+	t.Parallel()
+
+	body := `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}`
+	wantDigest := computeSHA256Digest([]byte(body))
+
+	base := newTestDistributionClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Docker-Content-Digest", wantDigest)
+		_, _ = w.Write([]byte(body))
+	})
+	client, err := NewManifestDigestClient(base)
+	if err != nil {
+		t.Fatalf("NewManifestDigestClient() error = %v", err)
+	}
+	resp, err := client.GetManifest(context.Background(), "team/api", "v1")
+	if err != nil {
+		t.Fatalf("GetManifest() error = %v", err)
+	}
+	if resp.Digest != wantDigest {
+		t.Fatalf("Digest = %q, want %q", resp.Digest, wantDigest)
+	}
+	if resp.MediaType != oci.MediaTypeOCIImageIndex {
+		t.Fatalf("MediaType = %q, want %q", resp.MediaType, oci.MediaTypeOCIImageIndex)
 	}
 }
 

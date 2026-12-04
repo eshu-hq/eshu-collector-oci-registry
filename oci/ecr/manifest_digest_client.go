@@ -75,10 +75,12 @@ func (c *ManifestDigestClient) ListReferrers(ctx context.Context, repository, di
 }
 
 // GetManifest fetches a manifest or image index through the underlying OCI
-// Distribution client, enforces fail-closed digest integrity checks, and
-// populates resp.Digest from sha256(resp.Body) when private ECR omits
+// Distribution client, enforces fail-closed digest integrity checks, populates
+// resp.Digest from sha256(resp.Body) when private ECR omits
 // Docker-Content-Digest for a valid JSON object carrying a content-addressed
-// OCI or Docker Schema 2 media type.
+// OCI or Docker Schema 2 media type, and promotes empty or generic
+// application/json Content-Type headers to that resolved media type so
+// downstream manifest/index classification stays consistent.
 func (c *ManifestDigestClient) GetManifest(ctx context.Context, repository, reference string) (distribution.ManifestResponse, error) {
 	if c == nil || c.base == nil {
 		return distribution.ManifestResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
@@ -106,11 +108,17 @@ func (c *ManifestDigestClient) GetManifest(ctx context.Context, repository, refe
 		if len(resp.Body) > 0 && isContentAddressedMediaType(resolvedMediaType) && strings.ToLower(headerDigest) != computedDigest {
 			return distribution.ManifestResponse{}, manifestDigestIntegrityError("ecr manifest header digest conflicts with response body")
 		}
+		if len(resp.Body) > 0 && validJSONObject && isGenericManifestMediaType(resp.MediaType) && isContentAddressedMediaType(resolvedMediaType) {
+			resp.MediaType = resolvedMediaType
+		}
 		return resp, nil
 	}
 
 	if len(resp.Body) > 0 && validJSONObject && isContentAddressedMediaType(resolvedMediaType) {
 		resp.Digest = computedDigest
+		if isGenericManifestMediaType(resp.MediaType) {
+			resp.MediaType = resolvedMediaType
+		}
 	}
 	return resp, nil
 }
@@ -139,10 +147,14 @@ func cleanMediaType(raw string) string {
 	return strings.ToLower(strings.TrimSpace(before))
 }
 
+func isGenericManifestMediaType(raw string) bool {
+	mt := cleanMediaType(raw)
+	return mt == "" || mt == "application/json"
+}
+
 func resolveManifestMediaType(headerMediaType, bodyMediaType string) string {
-	mt := cleanMediaType(headerMediaType)
-	if mt != "" && mt != "application/json" {
-		return mt
+	if !isGenericManifestMediaType(headerMediaType) {
+		return cleanMediaType(headerMediaType)
 	}
 	return cleanMediaType(bodyMediaType)
 }

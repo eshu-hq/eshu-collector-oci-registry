@@ -17,6 +17,7 @@ guessing.
 | --- | --- |
 | `provider` | Registry flavour, for example `dockerhub`, `ecr`, or `ghcr` |
 | `registry`, `repository` | Registry host and repository path, for example `registry-1.docker.io` and `library/busybox`. On `ecr`, omitting `repository` enables account-wide repository discovery (`registry_id` + `region` or private ECR `registry` + `region`) |
+| `registry_id` | Optional ECR-only 12-digit AWS account ID. On private ECR hosts (`*.dkr.ecr.<region>.amazonaws.com`), `registry_id`, when set, must equal the host's account ID (including single-repository targets); account-wide discovery derives `registry_id` from the private ECR host when blank |
 | `org` | Optional GHCR-only GitHub organization name (`provider: ghcr`, with `repository` omitted) that enables org-wide container-package discovery (`oci-registry://ghcr.io/<org>`) |
 | `api_base_url` | Optional GHCR-only GitHub REST API base URL override for org discovery (defaults to `https://api.github.com`; requires `https://` for non-loopback hosts) |
 | `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery, `oci-registry://ghcr.io/<org>` for org-wide GHCR discovery) |

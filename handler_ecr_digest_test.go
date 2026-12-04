@@ -62,6 +62,7 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 	apiOCIBody, apiOCIDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgAPI1, layerAPI1)
 	apiDockerBody, apiDockerDigest := marshaledManifestWithMediaType(t, oci.MediaTypeDockerImageManifest, cfgAPI2, layerAPI2)
 	apiIndexBody, apiIndexDigest := marshaledIndexWithMediaType(t, oci.MediaTypeOCIImageIndex, oci.MediaTypeOCIImageManifest, amd64Digest, arm64Digest)
+	apiGenericCTIndexBody, apiGenericCTIndexDigest := marshaledIndexWithMediaType(t, oci.MediaTypeOCIImageIndex, oci.MediaTypeOCIImageManifest, arm64Digest, amd64Digest)
 	apiListBody, apiListDigest := marshaledIndexWithMediaType(t, oci.MediaTypeDockerManifestList, oci.MediaTypeDockerImageManifest, amd64Digest, arm64Digest)
 	workerBody, workerDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgWorker, layerWorker)
 
@@ -70,12 +71,13 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 		mediaType string
 	}
 	manifests := map[string]imageSpec{
-		"/v2/team/api/manifests/v1-oci":         {body: apiOCIBody, mediaType: oci.MediaTypeOCIImageManifest},
-		"/v2/team/api/manifests/v2-docker":      {body: apiDockerBody, mediaType: oci.MediaTypeDockerImageManifest},
-		"/v2/team/api/manifests/v3-oci-index":   {body: apiIndexBody, mediaType: oci.MediaTypeOCIImageIndex},
-		"/v2/team/api/manifests/v4-docker-list": {body: apiListBody, mediaType: oci.MediaTypeDockerManifestList},
-		"/v2/team/worker/manifests/v1.0.0":      {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
-		"/v2/team/worker/manifests/latest":      {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
+		"/v2/team/api/manifests/v1-oci":                  {body: apiOCIBody, mediaType: oci.MediaTypeOCIImageManifest},
+		"/v2/team/api/manifests/v2-docker":               {body: apiDockerBody, mediaType: oci.MediaTypeDockerImageManifest},
+		"/v2/team/api/manifests/v3-oci-index":            {body: apiIndexBody, mediaType: oci.MediaTypeOCIImageIndex},
+		"/v2/team/api/manifests/v4-docker-list":          {body: apiListBody, mediaType: oci.MediaTypeDockerManifestList},
+		"/v2/team/api/manifests/v5-oci-index-generic-ct": {body: apiGenericCTIndexBody, mediaType: "application/json"},
+		"/v2/team/worker/manifests/v1.0.0":               {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
+		"/v2/team/worker/manifests/latest":               {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
 	}
 
 	var distManifestCalls atomic.Int32
@@ -85,7 +87,7 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == "/v2/team/api/tags/list":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"name":"team/api","tags":["v1-oci","v2-docker","v3-oci-index","v4-docker-list"]}`))
+			_, _ = w.Write([]byte(`{"name":"team/api","tags":["v1-oci","v2-docker","v3-oci-index","v4-docker-list","v5-oci-index-generic-ct"]}`))
 		case r.URL.Path == "/v2/team/worker/tags/list":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"name":"team/worker","tags":["v1.0.0","latest"]}`))
@@ -156,13 +158,13 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 	if report.DuplicateCount != 0 {
 		t.Fatalf("DuplicateCount = %d, want 0", report.DuplicateCount)
 	}
-	if distManifestCalls.Load() != 6 {
-		t.Fatalf("Distribution manifest calls = %d, want 6", distManifestCalls.Load())
+	if distManifestCalls.Load() != 7 {
+		t.Fatalf("Distribution manifest calls = %d, want 7", distManifestCalls.Load())
 	}
 
 	seenTags := map[string]string{}
 	seenManifests := map[string]bool{}
-	seenIndexes := map[string]bool{}
+	seenIndexes := map[string]string{}
 	for _, fact := range res.Facts {
 		switch fact.Kind {
 		case oci.FactKindWarning:
@@ -179,17 +181,19 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 		case oci.FactKindIndex:
 			repo, _ := fact.Payload["repository"].(string)
 			digest, _ := fact.Payload["digest"].(string)
-			seenIndexes[repo+"@"+digest] = true
+			mt, _ := fact.Payload["media_type"].(string)
+			seenIndexes[repo+"@"+digest] = mt
 		}
 	}
 
 	wantTags := map[string]string{
-		"team/api:v1-oci":         apiOCIDigest,
-		"team/api:v2-docker":      apiDockerDigest,
-		"team/api:v3-oci-index":   apiIndexDigest,
-		"team/api:v4-docker-list": apiListDigest,
-		"team/worker:v1.0.0":      workerDigest,
-		"team/worker:latest":      workerDigest,
+		"team/api:v1-oci":                  apiOCIDigest,
+		"team/api:v2-docker":               apiDockerDigest,
+		"team/api:v3-oci-index":            apiIndexDigest,
+		"team/api:v4-docker-list":          apiListDigest,
+		"team/api:v5-oci-index-generic-ct": apiGenericCTIndexDigest,
+		"team/worker:v1.0.0":               workerDigest,
+		"team/worker:latest":               workerDigest,
 	}
 	for k, wantDigest := range wantTags {
 		if got := seenTags[k]; got != wantDigest {
@@ -205,12 +209,16 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 			t.Fatalf("missing manifest fact %q (seen=%v)", key, seenManifests)
 		}
 	}
-	for _, key := range []string{
-		"team/api@" + apiIndexDigest,
-		"team/api@" + apiListDigest,
+	if seenManifests["team/api@"+apiGenericCTIndexDigest] {
+		t.Fatalf("generic Content-Type OCI index %q was misclassified as image_manifest", apiGenericCTIndexDigest)
+	}
+	for key, wantMT := range map[string]string{
+		"team/api@" + apiIndexDigest:          oci.MediaTypeOCIImageIndex,
+		"team/api@" + apiGenericCTIndexDigest: oci.MediaTypeOCIImageIndex,
+		"team/api@" + apiListDigest:           oci.MediaTypeDockerManifestList,
 	} {
-		if !seenIndexes[key] {
-			t.Fatalf("missing index fact %q (seen=%v)", key, seenIndexes)
+		if got := seenIndexes[key]; got != wantMT {
+			t.Fatalf("index fact %q media_type = %q, want %q (seen=%v)", key, got, wantMT, seenIndexes)
 		}
 	}
 }
