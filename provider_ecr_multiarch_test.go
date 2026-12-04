@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,14 +21,39 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 )
 
-func marshaledIndexAndDigest(t *testing.T, amd64Digest, arm64Digest string) (string, string) {
+func marshaledManifestWithMediaType(t *testing.T, mediaType, configDigest, layerDigest string) (string, string) {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
 		"schemaVersion": 2,
-		"mediaType":     oci.MediaTypeOCIImageIndex,
+		"mediaType":     mediaType,
+		"config": map[string]any{
+			"mediaType": "application/vnd.oci.image.config.v1+json",
+			"digest":    configDigest,
+			"size":      64,
+		},
+		"layers": []map[string]any{
+			{
+				"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+				"digest":    layerDigest,
+				"size":      1024,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal(manifest %s) error = %v", mediaType, err)
+	}
+	sum := sha256.Sum256(raw)
+	return string(raw), "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func marshaledIndexWithMediaType(t *testing.T, mediaType, childMediaType, amd64Digest, arm64Digest string) (string, string) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"schemaVersion": 2,
+		"mediaType":     mediaType,
 		"manifests": []map[string]any{
 			{
-				"mediaType": oci.MediaTypeOCIImageManifest,
+				"mediaType": childMediaType,
 				"digest":    amd64Digest,
 				"size":      512,
 				"platform": map[string]any{
@@ -38,7 +62,7 @@ func marshaledIndexAndDigest(t *testing.T, amd64Digest, arm64Digest string) (str
 				},
 			},
 			{
-				"mediaType": oci.MediaTypeOCIImageManifest,
+				"mediaType": childMediaType,
 				"digest":    arm64Digest,
 				"size":      512,
 				"platform": map[string]any{
@@ -49,7 +73,7 @@ func marshaledIndexAndDigest(t *testing.T, amd64Digest, arm64Digest string) (str
 		},
 	})
 	if err != nil {
-		t.Fatalf("json.Marshal(index) error = %v", err)
+		t.Fatalf("json.Marshal(index %s) error = %v", mediaType, err)
 	}
 	sum := sha256.Sum256(raw)
 	return string(raw), "sha256:" + hex.EncodeToString(sum[:])
@@ -57,48 +81,55 @@ func marshaledIndexAndDigest(t *testing.T, amd64Digest, arm64Digest string) (str
 
 func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 	const (
-		accountID   = "123456789012"
-		cfgDigest   = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
-		layerDigest = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
-		amd64Digest = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
-		arm64Digest = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+		accountID    = "123456789012"
+		cfgDigest1   = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+		layerDigest1 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+		cfgDigest2   = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+		layerDigest2 = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+		amd64Digest  = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+		arm64Digest  = "sha256:6666666666666666666666666666666666666666666666666666666666666666"
 	)
 
-	singleBody, singleDigest := marshaledManifestAndDigest(t, cfgDigest, layerDigest)
-	indexBody, indexDigest := marshaledIndexAndDigest(t, amd64Digest, arm64Digest)
+	ociSingleBody, ociSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest1, layerDigest1)
+	dockerSingleBody, dockerSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeDockerImageManifest, cfgDigest2, layerDigest2)
+	ociIndexBody, ociIndexDigest := marshaledIndexWithMediaType(t, oci.MediaTypeOCIImageIndex, oci.MediaTypeOCIImageManifest, amd64Digest, arm64Digest)
+	dockerListBody, dockerListDigest := marshaledIndexWithMediaType(t, oci.MediaTypeDockerManifestList, oci.MediaTypeDockerImageManifest, amd64Digest, arm64Digest)
 
-	wantAccepted := []string{
-		oci.MediaTypeOCIImageManifest,
-		oci.MediaTypeOCIImageIndex,
-		oci.MediaTypeDockerImageManifest,
-		oci.MediaTypeDockerManifestList,
+	type manifestFixture struct {
+		body      string
+		mediaType string
+	}
+	manifests := map[string]manifestFixture{
+		"v1-oci-single":    {body: ociSingleBody, mediaType: oci.MediaTypeOCIImageManifest},
+		"v2-docker-single": {body: dockerSingleBody, mediaType: oci.MediaTypeDockerImageManifest},
+		"v3-oci-index":     {body: ociIndexBody, mediaType: oci.MediaTypeOCIImageIndex},
+		"v4-docker-list":   {body: dockerListBody, mediaType: oci.MediaTypeDockerManifestList},
 	}
 
-	var batchGetCalls atomic.Int32
 	var distManifestCalls atomic.Int32
-	var allowDistManifest atomic.Bool
-
 	distServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/v2/":
+		switch {
+		case r.URL.Path == "/v2/":
 			w.WriteHeader(http.StatusOK)
-		case "/v2/team/api/tags/list":
+		case r.URL.Path == "/v2/team/api/tags/list":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"name":"team/api","tags":["v1-single","v2-multi"]}`))
-		case "/v2/team/api/manifests/v1-single":
+			_, _ = w.Write([]byte(`{"name":"team/api","tags":["v1-oci-single","v2-docker-single","v3-oci-index","v4-docker-list"]}`))
+		case strings.HasPrefix(r.URL.Path, "/v2/team/api/manifests/"):
 			distManifestCalls.Add(1)
-			if !allowDistManifest.Load() {
-				t.Errorf("unexpected Distribution GetManifest call for private ECR: %s", r.URL.Path)
-				w.WriteHeader(http.StatusInternalServerError)
+			ref := strings.TrimPrefix(r.URL.Path, "/v2/team/api/manifests/")
+			fixture, ok := manifests[ref]
+			if !ok {
+				t.Errorf("unexpected manifest ref %q", ref)
+				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			w.Header().Set("Content-Type", oci.MediaTypeOCIImageManifest)
-			w.Header().Set("Docker-Content-Digest", singleDigest)
-			_, _ = w.Write([]byte(singleBody))
-		case "/v2/team/api/blobs/" + cfgDigest:
+			// Deliberately omit Docker-Content-Digest to mirror private ECR.
+			w.Header().Set("Content-Type", fixture.mediaType)
+			_, _ = w.Write([]byte(fixture.body))
+		case strings.HasPrefix(r.URL.Path, "/v2/team/api/blobs/"):
 			w.Header().Set("Content-Type", "application/vnd.oci.image.config.v1+json")
 			_, _ = w.Write([]byte(`{"config":{}}`))
-		case "/v2/team/api/referrers/" + singleDigest, "/v2/team/api/referrers/" + indexDigest:
+		case strings.HasPrefix(r.URL.Path, "/v2/team/api/referrers/"):
 			w.Header().Set("Content-Type", oci.MediaTypeOCIImageIndex)
 			_, _ = w.Write([]byte(`{"manifests":[]}`))
 		default:
@@ -113,55 +144,6 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		switch r.Header.Get("X-Amz-Target") {
 		case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
 			_, _ = w.Write([]byte(ecrSuccessBody(t)))
-		case "AmazonEC2ContainerRegistry_V20150921.BatchGetImage":
-			batchGetCalls.Add(1)
-			var req struct {
-				RegistryID         string   `json:"registryId"`
-				RepositoryName     string   `json:"repositoryName"`
-				AcceptedMediaTypes []string `json:"acceptedMediaTypes"`
-				ImageIDs           []struct {
-					ImageTag string `json:"imageTag"`
-				} `json:"imageIds"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Errorf("decode BatchGetImage: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			if req.RegistryID != accountID {
-				t.Errorf("BatchGetImage registryId = %q, want %q", req.RegistryID, accountID)
-			}
-			if !slices.Equal(req.AcceptedMediaTypes, wantAccepted) {
-				t.Errorf("BatchGetImage acceptedMediaTypes = %v, want %v", req.AcceptedMediaTypes, wantAccepted)
-			}
-			tag := req.ImageIDs[0].ImageTag
-			var body, digest, mediaType string
-			switch tag {
-			case "v1-single":
-				body, digest, mediaType = singleBody, singleDigest, oci.MediaTypeOCIImageManifest
-			case "v2-multi":
-				body, digest, mediaType = indexBody, indexDigest, oci.MediaTypeOCIImageIndex
-			default:
-				t.Errorf("unexpected BatchGetImage tag %q", tag)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			resp, err := json.Marshal(map[string]any{
-				"images": []map[string]any{{
-					"imageId": map[string]any{
-						"imageDigest": digest,
-						"imageTag":    tag,
-					},
-					"imageManifest":          body,
-					"imageManifestMediaType": mediaType,
-				}},
-			})
-			if err != nil {
-				t.Errorf("marshal BatchGetImage response: %v", err)
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			_, _ = w.Write(resp)
 		default:
 			t.Errorf("unexpected X-Amz-Target %q", r.Header.Get("X-Amz-Target"))
 			w.WriteHeader(http.StatusBadRequest)
@@ -196,26 +178,23 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 	if !ok {
 		t.Fatal("Source.Next() ok = false, want true")
 	}
-	if distManifestCalls.Load() != 0 {
-		t.Fatalf("Distribution manifest calls for private ECR = %d, want 0", distManifestCalls.Load())
-	}
-	if batchGetCalls.Load() != 2 {
-		t.Fatalf("BatchGetImage calls = %d, want 2", batchGetCalls.Load())
+	if distManifestCalls.Load() != 4 {
+		t.Fatalf("Distribution manifest calls for private ECR = %d, want 4", distManifestCalls.Load())
 	}
 
-	var gotManifestDigest, gotIndexDigest string
+	seenManifests := map[string]bool{}
+	seenIndexes := map[string]bool{}
 	seenTags := map[string]string{}
 	for _, fact := range collected.Facts {
 		switch fact.Kind {
 		case oci.FactKindWarning:
-			if code, _ := fact.Payload["warning_code"].(string); code == oci.WarningComputedManifestDigest {
-				t.Fatalf("unexpected %s warning fact: %+v", oci.WarningComputedManifestDigest, fact.Payload)
-			}
 			t.Fatalf("unexpected warning fact: %+v", fact.Payload)
 		case oci.FactKindManifest:
-			gotManifestDigest, _ = fact.Payload["digest"].(string)
+			digest, _ := fact.Payload["digest"].(string)
+			seenManifests[digest] = true
 		case oci.FactKindIndex:
-			gotIndexDigest, _ = fact.Payload["digest"].(string)
+			digest, _ := fact.Payload["digest"].(string)
+			seenIndexes[digest] = true
 		case oci.FactKindTagObservation:
 			tag, _ := fact.Payload["tag"].(string)
 			digest, _ := fact.Payload["resolved_digest"].(string)
@@ -223,19 +202,26 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		}
 	}
 
-	if gotManifestDigest != singleDigest {
-		t.Fatalf("emitted %s digest = %q, want %q", oci.FactKindManifest, gotManifestDigest, singleDigest)
+	if !seenManifests[ociSingleDigest] || !seenManifests[dockerSingleDigest] {
+		t.Fatalf("emitted manifests = %v, want %q and %q", seenManifests, ociSingleDigest, dockerSingleDigest)
 	}
-	if gotIndexDigest != indexDigest {
-		t.Fatalf("emitted %s digest = %q, want %q", oci.FactKindIndex, gotIndexDigest, indexDigest)
+	if !seenIndexes[ociIndexDigest] || !seenIndexes[dockerListDigest] {
+		t.Fatalf("emitted indexes = %v, want %q and %q", seenIndexes, ociIndexDigest, dockerListDigest)
 	}
-	if seenTags["v1-single"] != singleDigest || seenTags["v2-multi"] != indexDigest {
-		t.Fatalf("tag observations = %v, want v1-single=%q v2-multi=%q", seenTags, singleDigest, indexDigest)
+	wantTags := map[string]string{
+		"v1-oci-single":    ociSingleDigest,
+		"v2-docker-single": dockerSingleDigest,
+		"v3-oci-index":     ociIndexDigest,
+		"v4-docker-list":   dockerListDigest,
+	}
+	for tag, wantDigest := range wantTags {
+		if got := seenTags[tag]; got != wantDigest {
+			t.Fatalf("tag %q digest = %q, want %q", tag, got, wantDigest)
+		}
 	}
 
-	// Verify public.ecr.aws and custom/proxy hosts stay on *distribution.Client
-	// and fetch manifests over OCI Distribution directly without BatchGetImage.
-	allowDistManifest.Store(true)
+	// Verify public.ecr.aws and custom/proxy hosts stay on bare *distribution.Client
+	// and do not synthesize digests when Docker-Content-Digest is omitted.
 	for _, host := range []string{ecr.PublicRegistryHost, "ecr-proxy.example.com"} {
 		client, err := factory.Client(context.Background(), runtime.TargetConfig{
 			Provider:   oci.ProviderECR,
@@ -249,18 +235,15 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		if _, ok := client.(*distribution.Client); !ok {
 			t.Fatalf("Client(%s) = %T, want *distribution.Client", host, client)
 		}
-		resp, err := client.GetManifest(context.Background(), "team/api", "v1-single")
+		resp, err := client.GetManifest(context.Background(), "team/api", "v1-oci-single")
 		if err != nil {
 			t.Fatalf("GetManifest(%s) error = %v", host, err)
 		}
-		if resp.Digest != singleDigest || !strings.EqualFold(resp.MediaType, oci.MediaTypeOCIImageManifest) {
-			t.Fatalf("GetManifest(%s) = (digest=%q mediaType=%q), want (%q, %q)", host, resp.Digest, resp.MediaType, singleDigest, oci.MediaTypeOCIImageManifest)
+		if resp.Digest != "" {
+			t.Fatalf("GetManifest(%s) Digest = %q, want empty on unwrapped Distribution client", host, resp.Digest)
 		}
 	}
-	if batchGetCalls.Load() != 2 {
-		t.Fatalf("BatchGetImage calls after public/proxy fetches = %d, want 2", batchGetCalls.Load())
-	}
-	if distManifestCalls.Load() != 2 {
-		t.Fatalf("Distribution manifest calls for public/proxy = %d, want 2", distManifestCalls.Load())
+	if distManifestCalls.Load() != 6 {
+		t.Fatalf("Distribution manifest calls after public/proxy fetches = %d, want 6", distManifestCalls.Load())
 	}
 }

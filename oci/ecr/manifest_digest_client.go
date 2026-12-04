@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2025-2026 eshu-hq
+
+package ecr
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
+)
+
+const mediaTypeOCIArtifactManifest = "application/vnd.oci.artifact.manifest.v1+json"
+
+var sha256RefPattern = regexp.MustCompile(`^sha256:[a-fA-F0-9]{64}$`)
+
+// ManifestDigestClient wraps an OCI Distribution client for private Amazon ECR
+// registries. It delegates every Distribution operation to the underlying
+// client and canonicalizes content-addressed SHA-256 manifest and index digests
+// locally when private ECR omits the Docker-Content-Digest response header,
+// while verifying digest integrity fail-closed.
+type ManifestDigestClient struct {
+	base *distribution.Client
+}
+
+// NewManifestDigestClient builds a private-ECR wrapper around base that
+// delegates all OCI Distribution calls and canonicalizes content-addressed
+// manifest digests when Docker-Content-Digest is absent.
+func NewManifestDigestClient(base *distribution.Client) (*ManifestDigestClient, error) {
+	if base == nil {
+		return nil, fmt.Errorf("ecr distribution client is required")
+	}
+	return &ManifestDigestClient{base: base}, nil
+}
+
+// Ping delegates to the underlying OCI Distribution client.
+func (c *ManifestDigestClient) Ping(ctx context.Context) error {
+	if c == nil || c.base == nil {
+		return fmt.Errorf("ecr manifest digest client is not initialized")
+	}
+	return c.base.Ping(ctx)
+}
+
+// ListTags delegates to the underlying OCI Distribution client.
+func (c *ManifestDigestClient) ListTags(ctx context.Context, repository string, limit int) (distribution.TagListResponse, error) {
+	if c == nil || c.base == nil {
+		return distribution.TagListResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
+	}
+	return c.base.ListTags(ctx, repository, limit)
+}
+
+// GetBlob delegates to the underlying OCI Distribution client.
+func (c *ManifestDigestClient) GetBlob(ctx context.Context, repository, digest string) (distribution.BlobResponse, error) {
+	if c == nil || c.base == nil {
+		return distribution.BlobResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
+	}
+	return c.base.GetBlob(ctx, repository, digest)
+}
+
+// ListReferrers delegates to the underlying OCI Distribution client.
+func (c *ManifestDigestClient) ListReferrers(ctx context.Context, repository, digest string) (distribution.ReferrersResponse, error) {
+	if c == nil || c.base == nil {
+		return distribution.ReferrersResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
+	}
+	return c.base.ListReferrers(ctx, repository, digest)
+}
+
+// GetManifest fetches a manifest or image index through the underlying OCI
+// Distribution client, enforces fail-closed digest integrity checks, and
+// populates resp.Digest from sha256(resp.Body) when private ECR omits
+// Docker-Content-Digest for a valid JSON object carrying a content-addressed
+// OCI or Docker Schema 2 media type.
+func (c *ManifestDigestClient) GetManifest(ctx context.Context, repository, reference string) (distribution.ManifestResponse, error) {
+	if c == nil || c.base == nil {
+		return distribution.ManifestResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
+	}
+	resp, err := c.base.GetManifest(ctx, repository, reference)
+	if err != nil {
+		return distribution.ManifestResponse{}, err
+	}
+
+	var computedDigest string
+	if len(resp.Body) > 0 {
+		computedDigest = computeSHA256Digest(resp.Body)
+	}
+	bodyMediaType, validJSONObject := parseManifestObjectMediaType(resp.Body)
+	resolvedMediaType := resolveManifestMediaType(resp.MediaType, bodyMediaType)
+
+	trimmedRef := strings.TrimSpace(reference)
+	if sha256RefPattern.MatchString(trimmedRef) {
+		if len(resp.Body) == 0 || computedDigest != strings.ToLower(trimmedRef) {
+			return distribution.ManifestResponse{}, manifestDigestIntegrityError("ecr manifest body does not match requested sha256 reference")
+		}
+	}
+
+	if headerDigest := strings.TrimSpace(resp.Digest); headerDigest != "" {
+		if len(resp.Body) > 0 && isContentAddressedMediaType(resolvedMediaType) && strings.ToLower(headerDigest) != computedDigest {
+			return distribution.ManifestResponse{}, manifestDigestIntegrityError("ecr manifest header digest conflicts with response body")
+		}
+		return resp, nil
+	}
+
+	if len(resp.Body) > 0 && validJSONObject && isContentAddressedMediaType(resolvedMediaType) {
+		resp.Digest = computedDigest
+	}
+	return resp, nil
+}
+
+func computeSHA256Digest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func parseManifestObjectMediaType(body []byte) (string, bool) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return "", false
+	}
+	var raw struct {
+		MediaType string `json:"mediaType"`
+	}
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(raw.MediaType), true
+}
+
+func cleanMediaType(raw string) string {
+	before, _, _ := strings.Cut(strings.TrimSpace(raw), ";")
+	return strings.ToLower(strings.TrimSpace(before))
+}
+
+func resolveManifestMediaType(headerMediaType, bodyMediaType string) string {
+	mt := cleanMediaType(headerMediaType)
+	if mt != "" && mt != "application/json" {
+		return mt
+	}
+	return cleanMediaType(bodyMediaType)
+}
+
+func isContentAddressedMediaType(mediaType string) bool {
+	switch cleanMediaType(mediaType) {
+	case oci.MediaTypeOCIImageManifest,
+		oci.MediaTypeOCIImageIndex,
+		oci.MediaTypeDockerImageManifest,
+		oci.MediaTypeDockerManifestList,
+		mediaTypeOCIArtifactManifest:
+		return true
+	default:
+		return false
+	}
+}
+
+func manifestDigestIntegrityError(message string) error {
+	return regfail.RegistryFailure{
+		Class:   regfail.RegistryFailureTerminal,
+		Message: message,
+		Details: "provider=ecr operation=get_manifest",
+		Cause: httpx.HTTPError{
+			Provider:  "ecr",
+			Operation: "get_manifest",
+			Message:   message,
+		},
+	}
+}

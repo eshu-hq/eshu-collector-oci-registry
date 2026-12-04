@@ -51,13 +51,15 @@ already has, and each value must be a plain variable name. For Amazon
 ECR, short-lived registry credentials are minted per claim from the
 worker's AWS credentials (or via `assume_role` with
 `mode: central_assume_role`, `role_arn`, and `external_id` for cross-account
-reads), so you don't wire those by hand. Private ECR targets require
-`ecr:GetAuthorizationToken` for OCI Distribution login,
-`ecr:BatchGetImage` for private-ECR manifest and index reads (returning
-canonical `imageId.imageDigest` metadata), and
-`ecr:DescribeRepositories` when using account-wide repository discovery.
+reads), so you don't wire those by hand. Private ECR targets
+(`*.dkr.ecr.<region>.amazonaws.com`) require `ecr:GetAuthorizationToken`
+for OCI Distribution login and `ecr:DescribeRepositories` when using
+account-wide repository discovery; `oci/ecr.ManifestDigestClient` wraps
+OCI Distribution `GetManifest` to canonicalize content-addressed SHA-256
+manifest and index digests locally when ECR omits
+`Docker-Content-Digest`, requiring no additional AWS IAM permissions.
 `public.ecr.aws` and custom/proxy hosts use OCI Distribution directly
-and do not call `ecr:BatchGetImage`. For GitHub Container Registry
+without the private-ECR digest wrapper. For GitHub Container Registry
 (`provider: ghcr`), use either `auth_mode: host_minted` (which spends
 the host-injected `host_github_app_token` after verifying its `scope_id`,
 cannot be combined with static credential env keys, and fails closed
@@ -116,7 +118,7 @@ the SDK repo shows up as a related repo in the README.
 | Go | `1.26.11` |
 | `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
 | `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.19.0.20261203170647-732342ee5fe1` |
-| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR `GetAuthorizationToken`, `AssumeRole`, `DescribeRepositories`, and private-ECR `BatchGetImage` manifest reads) |
+| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, and repository discovery) |
 | `github.com/aws/aws-sdk-go-v2/config` | `v1.33.17` |
 | `github.com/aws/aws-sdk-go-v2/credentials` | `v1.20.17` |
 | `github.com/aws/aws-sdk-go-v2/service/ecr` | `v1.67.5` |

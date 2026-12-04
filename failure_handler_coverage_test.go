@@ -6,22 +6,14 @@ package collector
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
-	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
-	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
-
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
-	"github.com/eshu-hq/eshu-collector-oci-registry/oci/ecr"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
@@ -246,172 +238,5 @@ func TestHandlerEmitWritesLogLines(t *testing.T) {
 	line := strings.TrimSpace(buf.String())
 	if !strings.HasPrefix(line, "{") || !strings.Contains(line, "oci_registry.claim") {
 		t.Fatalf("emit() wrote %q, want one JSON log line", line)
-	}
-}
-
-type stubBatchGetImageFailureAPI struct {
-	code ecrtypes.ImageFailureCode
-}
-
-func (s stubBatchGetImageFailureAPI) BatchGetImage(
-	_ context.Context,
-	_ *awsecr.BatchGetImageInput,
-	_ ...func(*awsecr.Options),
-) (*awsecr.BatchGetImageOutput, error) {
-	return &awsecr.BatchGetImageOutput{
-		Failures: []ecrtypes.ImageFailure{{
-			FailureCode:   s.code,
-			FailureReason: awsv2.String("upstream failure for secret-repo-123456789012"),
-		}},
-	}, nil
-}
-
-// TestClassifyFailureAndHandlerMapECRUpstreamFailures proves ECR pull-through
-// cache failure codes from BatchGetImage map end-to-end through classifyFailure
-// and Handler.Handle to the expected retryability, failure class, and HTTP status.
-func TestClassifyFailureAndHandlerMapECRUpstreamFailures(t *testing.T) {
-	base, err := ecr.NewDistributionClient("123456789012.dkr.ecr.us-east-1.amazonaws.com", "AWS", "secret", nil)
-	if err != nil {
-		t.Fatalf("NewDistributionClient() error = %v", err)
-	}
-
-	cases := []struct {
-		name           string
-		code           ecrtypes.ImageFailureCode
-		wantClass      string
-		wantHTTPStatus int
-		wantTerminal   bool
-		wantState      sdk.ResultState
-		wantRetryAfter int
-	}{
-		{
-			name:           "UpstreamTooManyRequests retries as rate limited",
-			code:           ecrtypes.ImageFailureCodeUpstreamTooManyRequests,
-			wantClass:      regfail.RegistryFailureRateLimited,
-			wantHTTPStatus: http.StatusTooManyRequests,
-			wantTerminal:   false,
-			wantState:      sdk.ResultRetryable,
-			wantRetryAfter: defaultRateLimitRetryAfterSeconds,
-		},
-		{
-			name:           "UpstreamUnavailable retries as retryable failure",
-			code:           ecrtypes.ImageFailureCodeUpstreamUnavailable,
-			wantClass:      regfail.RegistryFailureRetryable,
-			wantHTTPStatus: http.StatusServiceUnavailable,
-			wantTerminal:   false,
-			wantState:      sdk.ResultRetryable,
-			wantRetryAfter: defaultRetryAfterSeconds,
-		},
-		{
-			name:           "UpstreamAccessDenied fails terminal as auth denied",
-			code:           ecrtypes.ImageFailureCodeUpstreamAccessDenied,
-			wantClass:      regfail.RegistryFailureAuthDenied,
-			wantHTTPStatus: http.StatusForbidden,
-			wantTerminal:   true,
-			wantState:      sdk.ResultTerminal,
-			wantRetryAfter: 0,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			client, err := ecr.NewManifestClient(base, stubBatchGetImageFailureAPI{code: tc.code}, "123456789012")
-			if err != nil {
-				t.Fatalf("NewManifestClient() error = %v", err)
-			}
-			_, manifestErr := client.GetManifest(context.Background(), "team/api", "v1.0.0")
-			if manifestErr == nil {
-				t.Fatal("GetManifest() error = nil, want failure")
-			}
-
-			got := classifyFailure(context.Background(), manifestErr)
-			if got.Class != tc.wantClass {
-				t.Fatalf("classifyFailure().Class = %q, want %q", got.Class, tc.wantClass)
-			}
-			if got.HTTPStatus != tc.wantHTTPStatus {
-				t.Fatalf("classifyFailure().HTTPStatus = %d, want %d", got.HTTPStatus, tc.wantHTTPStatus)
-			}
-			if got.Operation != "batch_get_image" {
-				t.Fatalf("classifyFailure().Operation = %q, want batch_get_image", got.Operation)
-			}
-			if got.Terminal != tc.wantTerminal {
-				t.Fatalf("classifyFailure().Terminal = %t, want %t", got.Terminal, tc.wantTerminal)
-			}
-
-			distServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/v2/":
-					w.WriteHeader(http.StatusOK)
-				case "/v2/team/api/tags/list":
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"name":"team/api","tags":["v1.0.0"]}`))
-				default:
-					w.WriteHeader(http.StatusNotFound)
-				}
-			}))
-			t.Cleanup(distServer.Close)
-
-			ecrServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-				switch r.Header.Get("X-Amz-Target") {
-				case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
-					_, _ = w.Write([]byte(ecrSuccessBody(t)))
-				case "AmazonEC2ContainerRegistry_V20150921.BatchGetImage":
-					body, _ := json.Marshal(map[string]any{
-						"failures": []map[string]any{{
-							"failureCode":   string(tc.code),
-							"failureReason": "upstream error for secret-repo-123456789012",
-						}},
-					})
-					_, _ = w.Write(body)
-				default:
-					w.WriteHeader(http.StatusBadRequest)
-				}
-			}))
-			t.Cleanup(ecrServer.Close)
-			pinAWSEnv(t, ecrServer.URL)
-
-			claim := handlerClaim()
-			claim.Scope.ID = "oci-registry://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api"
-			claim.GenerationID = "generation-ecr-upstream-failure-" + strings.ToLower(string(tc.code))
-
-			h := Handler{
-				Now:       func() time.Time { return parityObservedAt },
-				NewClient: providerFactory{httpClient: routingHTTPClientForServer(t, distServer)},
-			}
-			res, err := h.Handle(context.Background(), Request{
-				ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
-				Claim:           claim,
-				Contract:        Contract(),
-				Config: map[string]any{
-					"provider":   "ecr",
-					"registry":   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
-					"region":     "us-east-1",
-					"repository": "team/api",
-					"tag_limit":  10,
-					"visibility": "private",
-					"auth_mode":  "credentialed",
-					"source_uri": "https://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api",
-				},
-			})
-			if err != nil {
-				t.Fatalf("Handle() error = %v", err)
-			}
-			if res.State != tc.wantState {
-				t.Fatalf("Handle().State = %q, want %q", res.State, tc.wantState)
-			}
-			if len(res.Facts) != 0 {
-				t.Fatalf("Handle().Facts len = %d, want 0", len(res.Facts))
-			}
-			if len(res.Statuses) != 1 {
-				t.Fatalf("Handle().Statuses len = %d, want 1", len(res.Statuses))
-			}
-			if res.Statuses[0].FailureClass != tc.wantClass {
-				t.Fatalf("Status.FailureClass = %q, want %q", res.Statuses[0].FailureClass, tc.wantClass)
-			}
-			if res.Statuses[0].RetryAfterSeconds != tc.wantRetryAfter {
-				t.Fatalf("Status.RetryAfterSeconds = %d, want %d", res.Statuses[0].RetryAfterSeconds, tc.wantRetryAfter)
-			}
-		})
 	}
 }

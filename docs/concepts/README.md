@@ -1,15 +1,14 @@
 # Concepts: how the OCI registry collector works
 
 One run covers one registry repository. Through bounded OCI
-Distribution calls (that's the registry read protocol) — plus ECR's
-`BatchGetImage` API for manifest reads on private Amazon ECR hosts —
-it reads the repository record, every tag in a bounded tag window, one
-manifest or index per tag, the descriptors those files point to, and
-referrers. A manifest describes one image and an index lists variants
-for different platforms. Descriptors are layers and config blobs,
-identified by digest. Referrers are extra files attached to an image,
-such as signatures, reported through the Referrers API where the
-registry offers it.
+Distribution calls (that's the registry read protocol) it reads the
+repository record, every tag in a bounded tag window, one manifest or
+index per tag, the descriptors those files point to, and referrers. A
+manifest describes one image and an index lists variants for different
+platforms. Descriptors are layers and config blobs, identified by
+digest. Referrers are extra files attached to an image, such as
+signatures, reported through the Referrers API where the registry
+offers it.
 
 Unknown annotations, labels outside an allowlist, and web addresses
 that carry credentials are replaced or dropped before anything leaves
@@ -20,14 +19,14 @@ Amazon ECR (where AWS credentials are minted per claim), JFrog
 Artifactory, Harbor, Google Artifact Registry, and Azure Container
 Registry. Small per-registry adapters translate addresses and logins,
 and the scan itself stays shared, so a fix lands once. On private
-Amazon ECR hosts (`*.dkr.ecr.*.amazonaws.com`), the
-`ecr.ManifestClient` wrapper routes manifest and index reads through
-ECR's `BatchGetImage` API (consuming canonical `imageId.imageDigest`
-metadata and requiring `ecr:BatchGetImage` IAM permission) while
-`Ping`, `ListTags`, `GetBlob`, and `ListReferrers` still use OCI
-Distribution directly. `public.ecr.aws`, custom/proxy hosts, and the
-other six registry flavours use OCI Distribution directly for every
-operation.
+Amazon ECR hosts (`*.dkr.ecr.<region>.amazonaws.com`), the
+`oci/ecr.ManifestDigestClient` wrapper wraps OCI Distribution
+`GetManifest` to canonicalize content-addressed SHA-256 manifest and
+index digests locally when ECR omits `Docker-Content-Digest` (and
+verifies digest integrity fail-closed), requiring no extra AWS IAM
+permissions beyond `ecr:GetAuthorizationToken` and optional
+`ecr:DescribeRepositories`. `public.ecr.aws`, custom/proxy hosts, and
+the other six registry flavours use OCI Distribution directly.
 
 ## The facts
 
@@ -77,9 +76,8 @@ request.
 It never pushes, tags, or deletes anything in a registry, and it never
 stores anything itself. It never imports Eshu core internals or
 another collector, and `boundary_test.go` fails the build if that
-changes. Beyond the SDK it uses the standard library, the AWS SDK for ECR
-logins, repository discovery, and private-ECR `BatchGetImage` manifest
-reads, and YAML parsing in tests. Secrets, credential-bearing
+changes. Beyond the SDK it uses the standard library, the AWS SDK for
+ECR logins and repository discovery, and YAML parsing in tests. Secrets, credential-bearing
 addresses, and unapproved labels stay out of facts, logs, and status
 messages. Four small files (`internal/stableid`, `internal/httpx`,
 `internal/regfail`, `oci/urlauthority.go`) copy core helpers a

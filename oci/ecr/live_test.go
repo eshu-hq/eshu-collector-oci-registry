@@ -13,10 +13,8 @@ import (
 	"testing"
 	"time"
 
-	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
-	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
@@ -50,8 +48,7 @@ func TestLiveECRDistributionTags(t *testing.T) {
 		t.Fatalf("load AWS configuration: %v", err)
 	}
 
-	ecrClient := awsecr.NewFromConfig(config)
-	credentials, err := GetDistributionCredentials(ctx, ecrClient)
+	credentials, err := GetDistributionCredentials(ctx, awsecr.NewFromConfig(config))
 	if err != nil {
 		t.Fatalf("GetDistributionCredentials() error = %v", err)
 	}
@@ -70,13 +67,12 @@ func TestLiveECRDistributionTags(t *testing.T) {
 	}
 
 	var client liveRegistryClient = distClient
-	registryID, isPrivate := livePrivateRegistryID(registryHost)
-	if isPrivate {
-		manifestClient, err := NewManifestClient(distClient, ecrClient, registryID)
+	if _, isPrivate := PrivateRegistryAccountID(registryHost); isPrivate {
+		wrapped, err := NewManifestDigestClient(distClient)
 		if err != nil {
-			t.Fatalf("NewManifestClient() error = %v", err)
+			t.Fatalf("NewManifestDigestClient() error = %v", err)
 		}
-		client = manifestClient
+		client = wrapped
 	}
 
 	if err := client.Ping(ctx); err != nil {
@@ -92,11 +88,6 @@ func TestLiveECRDistributionTags(t *testing.T) {
 		}
 		assertLiveManifestResponse(
 			t,
-			ctx,
-			ecrClient,
-			registryID,
-			isPrivate,
-			repository,
 			reference,
 			resp,
 			[]string{oci.MediaTypeOCIImageManifest, oci.MediaTypeDockerImageManifest},
@@ -109,11 +100,6 @@ func TestLiveECRDistributionTags(t *testing.T) {
 		}
 		assertLiveManifestResponse(
 			t,
-			ctx,
-			ecrClient,
-			registryID,
-			isPrivate,
-			repository,
 			indexRef,
 			resp,
 			[]string{oci.MediaTypeOCIImageIndex, oci.MediaTypeDockerManifestList},
@@ -123,11 +109,6 @@ func TestLiveECRDistributionTags(t *testing.T) {
 
 func assertLiveManifestResponse(
 	t *testing.T,
-	ctx context.Context,
-	ecrClient *awsecr.Client,
-	registryID string,
-	isPrivate bool,
-	repository string,
 	reference string,
 	resp distribution.ManifestResponse,
 	wantMediaTypes []string,
@@ -137,56 +118,12 @@ func assertLiveManifestResponse(
 	if strings.TrimSpace(resp.Digest) == "" {
 		t.Fatalf("GetManifest(%q) Digest is empty", reference)
 	}
-	if got := sha256Digest(string(resp.Body)); got != resp.Digest {
+	if got := computeSHA256Digest(resp.Body); got != strings.ToLower(strings.TrimSpace(resp.Digest)) {
 		t.Fatalf("GetManifest(%q) sha256(Body) = %q, want Digest %q", reference, got, resp.Digest)
 	}
-	if !slices.Contains(wantMediaTypes, resp.MediaType) {
+	if !slices.Contains(wantMediaTypes, cleanMediaType(resp.MediaType)) {
 		t.Fatalf("GetManifest(%q) MediaType = %q, want one of %v", reference, resp.MediaType, wantMediaTypes)
 	}
-	if !isPrivate {
-		return
-	}
-
-	var imageID ecrtypes.ImageIdentifier
-	if strings.Contains(reference, ":") {
-		imageID.ImageDigest = awsv2.String(reference)
-	} else {
-		imageID.ImageTag = awsv2.String(reference)
-	}
-	input := &awsecr.BatchGetImageInput{
-		RepositoryName: awsv2.String(strings.Trim(strings.TrimSpace(repository), "/")),
-		ImageIds:       []ecrtypes.ImageIdentifier{imageID},
-		AcceptedMediaTypes: []string{
-			oci.MediaTypeOCIImageManifest,
-			oci.MediaTypeOCIImageIndex,
-			oci.MediaTypeDockerImageManifest,
-			oci.MediaTypeDockerManifestList,
-		},
-	}
-	if registryID != "" {
-		input.RegistryId = awsv2.String(registryID)
-	}
-	out, err := ecrClient.BatchGetImage(ctx, input)
-	if err != nil {
-		t.Fatalf("BatchGetImage(%q) error = %v", reference, err)
-	}
-	if len(out.Images) == 0 || out.Images[0].ImageId == nil {
-		t.Fatalf("BatchGetImage(%q) returned no imageId", reference)
-	}
-	wantDigest := strings.TrimSpace(awsv2.ToString(out.Images[0].ImageId.ImageDigest))
-	if resp.Digest != wantDigest {
-		t.Fatalf("GetManifest(%q) Digest = %q, want BatchGetImage imageId.imageDigest %q", reference, resp.Digest, wantDigest)
-	}
-}
-
-func livePrivateRegistryID(registryHost string) (string, bool) {
-	if id, ok := PrivateRegistryAccountID(registryHost); ok {
-		return id, true
-	}
-	if id := strings.TrimSpace(os.Getenv("ESHU_ECR_OCI_REGISTRY_ID")); id != "" {
-		return id, true
-	}
-	return "", false
 }
 
 func registryHostFromEndpoint(endpoint string) (string, error) {

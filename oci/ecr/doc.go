@@ -14,7 +14,10 @@
 // from the supplied options or the token-exchange proxy endpoint. It is the ECR
 // auth path for SBOM attestation oci_referrer fetches.
 //
-// NewManifestClient wraps a private ECR Distribution client so GetManifest
-// fetches manifests through ECR BatchGetImage and preserves ECR's canonical
-// imageId.imageDigest alongside the manifest body and media type.
+// NewManifestDigestClient wraps a private ECR Distribution client so
+// GetManifest canonicalizes content-addressed SHA-256 manifest and index
+// digests locally when private Amazon ECR omits Docker-Content-Digest, while
+// enforcing fail-closed digest integrity checks with no extra AWS IAM
+// permissions beyond ecr:GetAuthorizationToken (and optional
+// ecr:DescribeRepositories).
 package ecr

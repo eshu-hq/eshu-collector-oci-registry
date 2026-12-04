@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -136,10 +135,10 @@ func TestProviderFactoryDiscoverRepositoriesECRReusesAssumeRoleAndAuthTokenOnce(
 		t.Fatalf("Repositories = %v, want %v", discovery.Repositories, want)
 	}
 	if discovery.Client == nil {
-		t.Fatal("Client = nil, want shared ECR ManifestClient")
+		t.Fatal("Client = nil, want shared ECR ManifestDigestClient")
 	}
-	if _, ok := discovery.Client.(*ecr.ManifestClient); !ok {
-		t.Fatalf("discovery.Client = %T, want *ecr.ManifestClient", discovery.Client)
+	if _, ok := discovery.Client.(*ecr.ManifestDigestClient); !ok {
+		t.Fatalf("discovery.Client = %T, want *ecr.ManifestDigestClient", discovery.Client)
 	}
 	if stsCalls.Load() != 1 {
 		t.Fatalf("STS AssumeRole calls = %d, want 1", stsCalls.Load())
@@ -238,36 +237,23 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	sum := sha256.Sum256([]byte(manifestBody))
 	canonicalDigest := "sha256:" + hex.EncodeToString(sum[:])
 
-	var gotRegistryIDs []string
+	distServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/team/api/manifests/v1" {
+			t.Errorf("unexpected Distribution path = %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		// Deliberately omit Docker-Content-Digest to mirror private ECR.
+		w.Header().Set("Content-Type", oci.MediaTypeOCIImageManifest)
+		_, _ = w.Write([]byte(manifestBody))
+	}))
+	t.Cleanup(distServer.Close)
+
 	ecrServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 		switch r.Header.Get("X-Amz-Target") {
 		case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
 			_, _ = w.Write([]byte(ecrSuccessBody(t)))
-		case "AmazonEC2ContainerRegistry_V20150921.BatchGetImage":
-			var req struct {
-				RegistryID     string `json:"registryId"`
-				RepositoryName string `json:"repositoryName"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Errorf("decode BatchGetImage request: %v", err)
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			gotRegistryIDs = append(gotRegistryIDs, req.RegistryID)
-			resp, err := json.Marshal(map[string]any{
-				"images": []map[string]any{{
-					"imageId":                map[string]any{"imageDigest": canonicalDigest, "imageTag": "v1"},
-					"imageManifest":          manifestBody,
-					"imageManifestMediaType": oci.MediaTypeOCIImageManifest,
-				}},
-			})
-			if err != nil {
-				t.Errorf("marshal BatchGetImage response: %v", err)
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			_, _ = w.Write(resp)
 		default:
 			t.Errorf("unexpected X-Amz-Target = %q", r.Header.Get("X-Amz-Target"))
 			w.WriteHeader(http.StatusBadRequest)
@@ -276,8 +262,10 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	t.Cleanup(ecrServer.Close)
 	pinAWSEnv(t, ecrServer.URL)
 
-	// Private ECR derives RegistryId from host when target.RegistryID is blank.
-	privateDerived, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+	factory := providerFactory{httpClient: routingHTTPClientForServer(t, distServer)}
+
+	// Private ECR wraps with *ecr.ManifestDigestClient when RegistryID is blank.
+	privateDerived, err := factory.Client(context.Background(), runtime.TargetConfig{
 		Provider:   oci.ProviderECR,
 		Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		Repository: "team/api",
@@ -286,8 +274,8 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	if err != nil {
 		t.Fatalf("Client(private derived) error = %v", err)
 	}
-	if _, ok := privateDerived.(*ecr.ManifestClient); !ok {
-		t.Fatalf("private derived client = %T, want *ecr.ManifestClient", privateDerived)
+	if _, ok := privateDerived.(*ecr.ManifestDigestClient); !ok {
+		t.Fatalf("private derived client = %T, want *ecr.ManifestDigestClient", privateDerived)
 	}
 	resp, err := privateDerived.GetManifest(context.Background(), "team/api", "v1")
 	if err != nil {
@@ -297,8 +285,8 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 		t.Fatalf("Digest = %q, want %q", resp.Digest, canonicalDigest)
 	}
 
-	// Private ECR with explicit RegistryID passes it through.
-	privateExplicit, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+	// Private ECR with matching explicit RegistryID also wraps with *ecr.ManifestDigestClient.
+	privateExplicit, err := factory.Client(context.Background(), runtime.TargetConfig{
 		Provider:   oci.ProviderECR,
 		Registry:   "210987654321.dkr.ecr.us-east-1.amazonaws.com",
 		RegistryID: "210987654321",
@@ -308,15 +296,19 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	if err != nil {
 		t.Fatalf("Client(private explicit) error = %v", err)
 	}
-	if _, err := privateExplicit.GetManifest(context.Background(), "team/api", "v1"); err != nil {
+	if _, ok := privateExplicit.(*ecr.ManifestDigestClient); !ok {
+		t.Fatalf("private explicit client = %T, want *ecr.ManifestDigestClient", privateExplicit)
+	}
+	resp, err = privateExplicit.GetManifest(context.Background(), "team/api", "v1")
+	if err != nil {
 		t.Fatalf("GetManifest(private explicit) error = %v", err)
 	}
-	if want := []string{"123456789012", "210987654321"}; !slices.Equal(gotRegistryIDs, want) {
-		t.Fatalf("BatchGetImage registryIds = %v, want %v", gotRegistryIDs, want)
+	if resp.Digest != canonicalDigest {
+		t.Fatalf("Digest = %q, want %q", resp.Digest, canonicalDigest)
 	}
 
 	// Private ECR with mismatched explicit RegistryID fails closed.
-	if _, err := (providerFactory{}).Client(context.Background(), runtime.TargetConfig{
+	if _, err := factory.Client(context.Background(), runtime.TargetConfig{
 		Provider:   oci.ProviderECR,
 		Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		RegistryID: "999999999999",
@@ -326,8 +318,7 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 		t.Fatalf("Client(mismatched registry_id) error = %v, want mismatch error", err)
 	}
 
-	// Custom/proxy non-private hosts stay on plain *distribution.Client so
-	// BatchGetImage never runs with an empty or unintended registryId.
+	// Custom/proxy non-private hosts stay on bare *distribution.Client.
 	for _, tc := range []struct {
 		name       string
 		registryID string
@@ -335,7 +326,7 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 		{name: "blank registry_id", registryID: ""},
 		{name: "explicit registry_id", registryID: "123456789012"},
 	} {
-		customHost, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+		customHost, err := factory.Client(context.Background(), runtime.TargetConfig{
 			Provider:   oci.ProviderECR,
 			Registry:   "ecr-proxy.example.com",
 			RegistryID: tc.registryID,
@@ -348,10 +339,17 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 		if _, ok := customHost.(*distribution.Client); !ok {
 			t.Fatalf("custom host (%s) client = %T, want *distribution.Client", tc.name, customHost)
 		}
+		resp, err := customHost.GetManifest(context.Background(), "team/api", "v1")
+		if err != nil {
+			t.Fatalf("GetManifest(custom host %s) error = %v", tc.name, err)
+		}
+		if resp.Digest != "" {
+			t.Fatalf("custom host (%s) Digest = %q, want empty", tc.name, resp.Digest)
+		}
 	}
 
-	// public.ecr.aws stays on plain *distribution.Client.
-	publicClient, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+	// public.ecr.aws stays on bare *distribution.Client.
+	publicClient, err := factory.Client(context.Background(), runtime.TargetConfig{
 		Provider:   oci.ProviderECR,
 		Registry:   ecr.PublicRegistryHost,
 		Repository: "bitnami/nginx",
@@ -363,7 +361,11 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	if _, ok := publicClient.(*distribution.Client); !ok {
 		t.Fatalf("public.ecr.aws client = %T, want *distribution.Client", publicClient)
 	}
-	if want := []string{"123456789012", "210987654321"}; !slices.Equal(gotRegistryIDs, want) {
-		t.Fatalf("BatchGetImage registryIds after proxy/public = %v, want %v", gotRegistryIDs, want)
+	resp, err = publicClient.GetManifest(context.Background(), "team/api", "v1")
+	if err != nil {
+		t.Fatalf("GetManifest(public.ecr.aws) error = %v", err)
+	}
+	if resp.Digest != "" {
+		t.Fatalf("public.ecr.aws Digest = %q, want empty", resp.Digest)
 	}
 }
