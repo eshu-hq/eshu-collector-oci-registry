@@ -210,20 +210,14 @@ func wrapECRClient(
 	distClient *distribution.Client,
 	ecrClient ecr.BatchGetImageAPI,
 ) (runtime.RegistryClient, error) {
-	if strings.EqualFold(oci.NormalizeRegistry(host), ecr.PublicRegistryHost) {
+	id, ok := ecr.PrivateRegistryAccountID(host)
+	if !ok {
 		return distClient, nil
 	}
-	return ecr.NewManifestClient(distClient, ecrClient, ecrRegistryID(target, host))
-}
-
-func ecrRegistryID(target runtime.TargetConfig, host string) string {
-	if id := strings.TrimSpace(target.RegistryID); id != "" {
-		return id
+	if explicit := strings.TrimSpace(target.RegistryID); explicit != "" && explicit != id {
+		return nil, fmt.Errorf("registry_id does not match ecr registry host account")
 	}
-	if id, ok := ecr.PrivateRegistryAccountID(host); ok {
-		return id
-	}
-	return ""
+	return ecr.NewManifestClient(distClient, ecrClient, id)
 }
 
 func loadECRAWSConfig(ctx context.Context, target runtime.TargetConfig) (awsv2.Config, error) {

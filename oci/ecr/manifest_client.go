@@ -104,6 +104,16 @@ func (c *ManifestClient) GetManifest(ctx context.Context, repository, reference 
 	input := &awsecr.BatchGetImageInput{
 		RepositoryName: awsv2.String(trimmedRepo),
 		ImageIds:       []ecrtypes.ImageIdentifier{imageID},
+		// AWS ECR's BatchGetImage accepts both OCI image indexes
+		// (application/vnd.oci.image.index.v1+json) and Docker manifest lists
+		// (application/vnd.docker.distribution.manifest.list.v2+json) for
+		// multi-arch images, despite the legacy Smithy docstring in
+		// aws-sdk-go-v2's api_op_BatchGetImage.go:46-51 listing only three
+		// values. Omitting the index/list media types prevents ECR from
+		// returning multi-arch indexes/lists and breaks oci_registry.image_index
+		// on private ECR. Docker Schema 1 (manifest.v1+json) is intentionally
+		// omitted because runtime parseManifest/mediaFamily do not emit Schema 1
+		// manifests.
 		AcceptedMediaTypes: []string{
 			oci.MediaTypeOCIImageManifest,
 			oci.MediaTypeOCIImageIndex,

@@ -315,21 +315,39 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 		t.Fatalf("BatchGetImage registryIds = %v, want %v", gotRegistryIDs, want)
 	}
 
-	// Custom non-private host with blank RegistryID omits registryId.
-	customHost, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+	// Private ECR with mismatched explicit RegistryID fails closed.
+	if _, err := (providerFactory{}).Client(context.Background(), runtime.TargetConfig{
 		Provider:   oci.ProviderECR,
-		Registry:   "ecr-proxy.example.com",
+		Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+		RegistryID: "999999999999",
 		Repository: "team/api",
 		Region:     "us-east-1",
-	})
-	if err != nil {
-		t.Fatalf("Client(custom host) error = %v", err)
+	}); err == nil || !strings.Contains(err.Error(), "registry_id does not match ecr registry host account") {
+		t.Fatalf("Client(mismatched registry_id) error = %v, want mismatch error", err)
 	}
-	if _, err := customHost.GetManifest(context.Background(), "team/api", "v1"); err != nil {
-		t.Fatalf("GetManifest(custom host) error = %v", err)
-	}
-	if got := gotRegistryIDs[len(gotRegistryIDs)-1]; got != "" {
-		t.Fatalf("custom host registryId = %q, want empty", got)
+
+	// Custom/proxy non-private hosts stay on plain *distribution.Client so
+	// BatchGetImage never runs with an empty or unintended registryId.
+	for _, tc := range []struct {
+		name       string
+		registryID string
+	}{
+		{name: "blank registry_id", registryID: ""},
+		{name: "explicit registry_id", registryID: "123456789012"},
+	} {
+		customHost, err := providerFactory{}.Client(context.Background(), runtime.TargetConfig{
+			Provider:   oci.ProviderECR,
+			Registry:   "ecr-proxy.example.com",
+			RegistryID: tc.registryID,
+			Repository: "team/api",
+			Region:     "us-east-1",
+		})
+		if err != nil {
+			t.Fatalf("Client(custom host %s) error = %v", tc.name, err)
+		}
+		if _, ok := customHost.(*distribution.Client); !ok {
+			t.Fatalf("custom host (%s) client = %T, want *distribution.Client", tc.name, customHost)
+		}
 	}
 
 	// public.ecr.aws stays on plain *distribution.Client.
@@ -344,5 +362,8 @@ func TestProviderFactoryECRWrapsPrivateAndKeepsPublicOnDistributionClient(t *tes
 	}
 	if _, ok := publicClient.(*distribution.Client); !ok {
 		t.Fatalf("public.ecr.aws client = %T, want *distribution.Client", publicClient)
+	}
+	if want := []string{"123456789012", "210987654321"}; !slices.Equal(gotRegistryIDs, want) {
+		t.Fatalf("BatchGetImage registryIds after proxy/public = %v, want %v", gotRegistryIDs, want)
 	}
 }
