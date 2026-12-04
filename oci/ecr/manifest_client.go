@@ -152,8 +152,13 @@ func imageFailureError(code ecrtypes.ImageFailureCode) error {
 		ecrtypes.ImageFailureCodeImageTagDoesNotMatchDigest,
 		ecrtypes.ImageFailureCodeImageReferencedByManifestList:
 		return batchGetImageStatusError(http.StatusBadRequest)
-	case ecrtypes.ImageFailureCodeKmsError:
+	case ecrtypes.ImageFailureCodeKmsError,
+		ecrtypes.ImageFailureCodeUpstreamAccessDenied:
 		return batchGetImageStatusError(http.StatusForbidden)
+	case ecrtypes.ImageFailureCodeUpstreamTooManyRequests:
+		return batchGetImageStatusError(http.StatusTooManyRequests)
+	case ecrtypes.ImageFailureCodeUpstreamUnavailable:
+		return batchGetImageStatusError(http.StatusServiceUnavailable)
 	default:
 		return regfail.RegistryFailure{
 			Class:   regfail.RegistryFailureTerminal,
