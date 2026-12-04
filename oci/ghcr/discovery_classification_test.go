@@ -304,6 +304,10 @@ func TestDiscoverOrgPackagesTransportFailurePreservesOperationWithoutLeaks(t *te
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("error %T does not wrap httpx.HTTPError", err)
 	}
+	var inner httpx.HTTPError
+	if errors.As(errors.Unwrap(httpErr), &inner) {
+		t.Fatalf("HTTPError double-wrapped inner httpx.HTTPError: %+v", inner)
+	}
 	if httpErr.Provider != "ghcr" || httpErr.Operation != discoverOperation || httpErr.StatusCode != 0 {
 		t.Fatalf("HTTPError = {Provider:%q Operation:%q StatusCode:%d}, want {ghcr %s 0}",
 			httpErr.Provider, httpErr.Operation, httpErr.StatusCode, discoverOperation)
@@ -353,6 +357,10 @@ func assertTerminalDiscoverFailure(t *testing.T, err error, wantCause error, for
 	var httpErr httpx.HTTPError
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("error %T does not wrap httpx.HTTPError", err)
+	}
+	var inner httpx.HTTPError
+	if errors.As(errors.Unwrap(httpErr), &inner) {
+		t.Fatalf("HTTPError double-wrapped inner httpx.HTTPError: %+v", inner)
 	}
 	if httpErr.Provider != "ghcr" || httpErr.Operation != discoverOperation || httpErr.StatusCode != 0 {
 		t.Fatalf("HTTPError = {Provider:%q Operation:%q StatusCode:%d}, want {ghcr %s 0}",
