@@ -18,7 +18,15 @@ Seven registry flavours share the same read client: Docker Hub, GHCR,
 Amazon ECR (where AWS credentials are minted per claim), JFrog
 Artifactory, Harbor, Google Artifact Registry, and Azure Container
 Registry. Small per-registry adapters translate addresses and logins,
-and the scan itself stays shared, so a fix lands once.
+and the scan itself stays shared, so a fix lands once. On private
+Amazon ECR hosts (`*.dkr.ecr.<region>.amazonaws.com`), the
+`oci/ecr.ManifestDigestClient` wrapper wraps OCI Distribution
+`GetManifest` to canonicalize content-addressed SHA-256 manifest and
+index digests locally when ECR omits `Docker-Content-Digest` (and
+verifies digest integrity fail-closed), requiring no extra AWS IAM
+permissions beyond `ecr:GetAuthorizationToken` and optional
+`ecr:DescribeRepositories`. `public.ecr.aws`, custom/proxy hosts, and
+the other six registry flavours use OCI Distribution directly.
 
 ## The facts
 
@@ -69,7 +77,7 @@ It never pushes, tags, or deletes anything in a registry, and it never
 stores anything itself. It never imports Eshu core internals or
 another collector, and `boundary_test.go` fails the build if that
 changes. Beyond the SDK it uses the standard library, the AWS SDK for
-ECR logins, and YAML parsing in tests. Secrets, credential-bearing
+ECR logins and repository discovery, and YAML parsing in tests. Secrets, credential-bearing
 addresses, and unapproved labels stay out of facts, logs, and status
 messages. Four small files (`internal/stableid`, `internal/httpx`,
 `internal/regfail`, `oci/urlauthority.go`) copy core helpers a

@@ -115,8 +115,10 @@ const (
 	// WarningUnsupportedReferrersAPI marks registries without Referrers API
 	// support.
 	WarningUnsupportedReferrersAPI = ociregistryv1.WarningCodeUnsupportedReferrersAPI
-	// WarningComputedManifestDigest marks registries that returned manifest
-	// bytes without a Docker-Content-Digest header.
+	// WarningComputedManifestDigest marks a manifest response whose digest had
+	// to be computed from the body because no usable Docker-Content-Digest
+	// header was present. Canonical private ECR content-addressed responses are
+	// populated by ecr.ManifestDigestClient and do not emit this warning.
 	WarningComputedManifestDigest = ociregistryv1.WarningCodeComputedManifestDigest
 	// WarningConfigBlobUnavailable marks an image config blob that could not be
 	// read without failing the registry scan.

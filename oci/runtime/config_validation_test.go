@@ -129,6 +129,27 @@ func TestTargetConfigDiscoveryAndAssumeRoleValidation(t *testing.T) {
 			wantErr: "registry_id does not match",
 		},
 		{
+			name: "single-repo ecr rejects mismatched registry_id",
+			target: TargetConfig{
+				Provider:   oci.ProviderECR,
+				Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+				RegistryID: "999999999999",
+				Repository: "team/api",
+				Region:     "us-east-1",
+			},
+			wantErr: "registry_id does not match ecr registry host account",
+		},
+		{
+			name: "single-repo ecr rejects mismatched registry_id without region",
+			target: TargetConfig{
+				Provider:   oci.ProviderECR,
+				Registry:   "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+				RegistryID: "999999999999",
+				Repository: "team/api",
+			},
+			wantErr: "registry_id does not match ecr registry host account",
+		},
+		{
 			name: "discovery rejects mismatched region",
 			target: TargetConfig{
 				Provider: oci.ProviderECR,

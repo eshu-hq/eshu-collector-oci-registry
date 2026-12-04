@@ -8,13 +8,23 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
+
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 )
+
+type liveRegistryClient interface {
+	Ping(context.Context) error
+	ListTags(context.Context, string, int) (distribution.TagListResponse, error)
+	GetManifest(context.Context, string, string) (distribution.ManifestResponse, error)
+}
 
 func TestLiveECRDistributionTags(t *testing.T) {
 	if os.Getenv("ESHU_ECR_OCI_LIVE") != "1" {
@@ -38,10 +48,7 @@ func TestLiveECRDistributionTags(t *testing.T) {
 		t.Fatalf("load AWS configuration: %v", err)
 	}
 
-	credentials, err := GetDistributionCredentials(
-		ctx,
-		awsecr.NewFromConfig(config),
-	)
+	credentials, err := GetDistributionCredentials(ctx, awsecr.NewFromConfig(config))
 	if err != nil {
 		t.Fatalf("GetDistributionCredentials() error = %v", err)
 	}
@@ -49,7 +56,7 @@ func TestLiveECRDistributionTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("liveRegistryHost() error = %v", err)
 	}
-	client, err := NewDistributionClient(
+	distClient, err := NewDistributionClient(
 		registryHost,
 		credentials.Username,
 		credentials.Password,
@@ -58,16 +65,64 @@ func TestLiveECRDistributionTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDistributionClient() error = %v", err)
 	}
+
+	var client liveRegistryClient = distClient
+	if _, isPrivate := PrivateRegistryAccountID(registryHost); isPrivate {
+		wrapped, err := NewManifestDigestClient(distClient)
+		if err != nil {
+			t.Fatalf("NewManifestDigestClient() error = %v", err)
+		}
+		client = wrapped
+	}
+
 	if err := client.Ping(ctx); err != nil {
 		t.Fatalf("Ping() error = %v", err)
 	}
 	if _, err := client.ListTags(ctx, repository, 100); err != nil {
 		t.Fatalf("ListTags() error = %v", err)
 	}
-	if reference := os.Getenv("ESHU_ECR_OCI_REFERENCE"); reference != "" {
-		if _, err := client.GetManifest(ctx, repository, reference); err != nil {
-			t.Fatalf("GetManifest() error = %v", err)
+	if reference := strings.TrimSpace(os.Getenv("ESHU_ECR_OCI_REFERENCE")); reference != "" {
+		resp, err := client.GetManifest(ctx, repository, reference)
+		if err != nil {
+			t.Fatalf("GetManifest(%q) error = %v", reference, err)
 		}
+		assertLiveManifestResponse(
+			t,
+			reference,
+			resp,
+			[]string{oci.MediaTypeOCIImageManifest, oci.MediaTypeDockerImageManifest},
+		)
+	}
+	if indexRef := strings.TrimSpace(os.Getenv("ESHU_ECR_OCI_INDEX_REFERENCE")); indexRef != "" {
+		resp, err := client.GetManifest(ctx, repository, indexRef)
+		if err != nil {
+			t.Fatalf("GetManifest(index %q) error = %v", indexRef, err)
+		}
+		assertLiveManifestResponse(
+			t,
+			indexRef,
+			resp,
+			[]string{oci.MediaTypeOCIImageIndex, oci.MediaTypeDockerManifestList},
+		)
+	}
+}
+
+func assertLiveManifestResponse(
+	t *testing.T,
+	reference string,
+	resp distribution.ManifestResponse,
+	wantMediaTypes []string,
+) {
+	t.Helper()
+
+	if strings.TrimSpace(resp.Digest) == "" {
+		t.Fatalf("GetManifest(%q) Digest is empty", reference)
+	}
+	if got := computeSHA256Digest(resp.Body); got != strings.ToLower(strings.TrimSpace(resp.Digest)) {
+		t.Fatalf("GetManifest(%q) sha256(Body) = %q, want Digest %q", reference, got, resp.Digest)
+	}
+	if !slices.Contains(wantMediaTypes, cleanMediaType(resp.MediaType)) {
+		t.Fatalf("GetManifest(%q) MediaType = %q, want one of %v", reference, resp.MediaType, wantMediaTypes)
 	}
 }
 

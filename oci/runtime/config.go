@@ -185,8 +185,13 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 		(provider == oci.ProviderGHCR && org != "")
 
 	hostAccount, hostRegion, hasPrivateECRHost := ecrPrivateHostParts(registry)
-	if provider == oci.ProviderECR && hasPrivateECRHost && region != "" && hostRegion != region {
-		return TargetConfig{}, fmt.Errorf("region %q does not match ecr registry host region %q", region, hostRegion)
+	if provider == oci.ProviderECR && hasPrivateECRHost {
+		if region != "" && hostRegion != region {
+			return TargetConfig{}, fmt.Errorf("region %q does not match ecr registry host region %q", region, hostRegion)
+		}
+		if registryID != "" && registryID != hostAccount {
+			return TargetConfig{}, fmt.Errorf("registry_id does not match ecr registry host account")
+		}
 	}
 
 	if discover {
@@ -200,9 +205,6 @@ func (t TargetConfig) validated() (TargetConfig, error) {
 			}
 			if !hasPrivateECRHost {
 				return TargetConfig{}, fmt.Errorf("ecr repository discovery requires a private ECR registry host")
-			}
-			if registryID != "" && registryID != hostAccount {
-				return TargetConfig{}, fmt.Errorf("registry_id does not match ecr registry host account")
 			}
 			if registryID == "" {
 				registryID = hostAccount
@@ -328,10 +330,7 @@ func validateAssumeRole(provider oci.Provider, registry, registryID string, cfg 
 		return nil, fmt.Errorf("assume_role.external_id is required")
 	}
 
-	hostAccount, _, hasHostAccount := ecrPrivateHostParts(registry)
-	if registryID != "" && hasHostAccount && registryID != hostAccount {
-		return nil, fmt.Errorf("registry_id does not match ecr registry host account")
-	}
+	hostAccount, _, _ := ecrPrivateHostParts(registry)
 	targetAccount := registryID
 	if targetAccount == "" {
 		targetAccount = hostAccount

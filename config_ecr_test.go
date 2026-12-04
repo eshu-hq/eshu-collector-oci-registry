@@ -161,6 +161,19 @@ func TestResolveTargetRejectsInvalidECRDiscoveryAndAssumeRoleConfigs(t *testing.
 			wantErr: "repository_limit must be between 0 and 2000",
 		},
 		{
+			name: "single-repo private ecr rejects mismatched registry_id",
+			config: map[string]any{
+				"provider":    "ecr",
+				"registry":    "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+				"registry_id": "999999999999",
+				"repository":  "team/api",
+				"region":      "us-east-1",
+				"source_uri":  "https://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api",
+			},
+			scopeID: "oci-registry://123456789012.dkr.ecr.us-east-1.amazonaws.com/team/api",
+			wantErr: "registry_id does not match ecr registry host account",
+		},
+		{
 			name: "explicit scope_id mismatch fails closed",
 			config: map[string]any{
 				"provider":    "ecr",
