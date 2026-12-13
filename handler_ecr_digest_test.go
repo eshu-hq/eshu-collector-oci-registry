@@ -55,9 +55,12 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 		layerAPI2   = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
 		cfgWorker   = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
 		layerWorker = "sha256:6666666666666666666666666666666666666666666666666666666666666666"
-		amd64Digest = "sha256:7777777777777777777777777777777777777777777777777777777777777777"
-		arm64Digest = "sha256:8888888888888888888888888888888888888888888888888888888888888888"
 	)
+
+	// The api indexes share two real, content-addressed platform children,
+	// which the runtime fetches by digest once per scan (#49).
+	amd64Body, amd64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgWorker, layerAPI1)
+	arm64Body, arm64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgAPI1, layerWorker)
 
 	apiOCIBody, apiOCIDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgAPI1, layerAPI1)
 	apiDockerBody, apiDockerDigest := marshaledManifestWithMediaType(t, oci.MediaTypeDockerImageManifest, cfgAPI2, layerAPI2)
@@ -78,6 +81,8 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 		"/v2/team/api/manifests/v5-oci-index-generic-ct": {body: apiGenericCTIndexBody, mediaType: "application/json"},
 		"/v2/team/worker/manifests/v1.0.0":               {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
 		"/v2/team/worker/manifests/latest":               {body: workerBody, mediaType: oci.MediaTypeOCIImageManifest},
+		"/v2/team/api/manifests/" + amd64Digest:          {body: amd64Body, mediaType: oci.MediaTypeOCIImageManifest},
+		"/v2/team/api/manifests/" + arm64Digest:          {body: arm64Body, mediaType: oci.MediaTypeOCIImageManifest},
 	}
 
 	var distManifestCalls atomic.Int32
@@ -158,8 +163,9 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 	if report.DuplicateCount != 0 {
 		t.Fatalf("DuplicateCount = %d, want 0", report.DuplicateCount)
 	}
-	if distManifestCalls.Load() != 7 {
-		t.Fatalf("Distribution manifest calls = %d, want 7", distManifestCalls.Load())
+	// Seven tags plus the two shared platform children, each fetched once.
+	if distManifestCalls.Load() != 9 {
+		t.Fatalf("Distribution manifest calls = %d, want 9", distManifestCalls.Load())
 	}
 
 	seenTags := map[string]string{}

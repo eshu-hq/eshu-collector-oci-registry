@@ -128,72 +128,6 @@ func NewTagObservationEnvelope(observation TagObservation) (sdk.Fact, error) {
 	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindTagObservation, SchemaVersion, stableKey, observation.GenerationID, observation.ObservedAt, observation.SourceURI, repository.RepositoryID+"#"+tag, payload), nil
 }
 
-// NewManifestEnvelope builds the durable image manifest fact for one digest.
-func NewManifestEnvelope(observation ManifestObservation) (sdk.Fact, error) {
-	repository, descriptor, err := normalizedDescriptor(observation.Repository, observation.Descriptor)
-	if err != nil {
-		return sdk.Fact{}, err
-	}
-	if err := validateBoundary(observation.GenerationID, observation.CollectorInstanceID, "oci manifest observation"); err != nil {
-		return sdk.Fact{}, err
-	}
-	payload, err := factschema.EncodeOCIImageManifest(ociregistryv1.ImageManifest{
-		RepositoryID:        repository.RepositoryID,
-		Digest:              descriptor.Digest,
-		DescriptorID:        stringPtr(descriptor.DescriptorID),
-		MediaType:           stringPtr(descriptor.MediaType),
-		SizeBytes:           int64Ptr(observation.Descriptor.SizeBytes),
-		ArtifactType:        stringPtr(strings.TrimSpace(observation.Descriptor.ArtifactType)),
-		SourceTag:           stringPtr(strings.TrimSpace(observation.SourceTag)),
-		Config:              typedDescriptorPtr(observation.Config),
-		ConfigLabels:        redactedAnnotations(observation.ConfigLabels),
-		Layers:              typedDescriptors(observation.Layers),
-		CorrelationAnchors:  []string{repository.RepositoryID, descriptor.Digest},
-		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
-	})
-	if err != nil {
-		return sdk.Fact{}, err
-	}
-	payload["provider"] = string(repository.Provider)
-	payload["registry"] = repository.Registry
-	payload["repository"] = repository.Repository
-	if annotations := redactedAnnotations(observation.Descriptor.Annotations); len(annotations) > 0 {
-		payload["annotations"] = annotations
-	}
-	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindManifest, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
-}
-
-// NewImageIndexEnvelope builds the durable image index fact for one digest.
-func NewImageIndexEnvelope(observation IndexObservation) (sdk.Fact, error) {
-	repository, descriptor, err := normalizedDescriptor(observation.Repository, observation.Descriptor)
-	if err != nil {
-		return sdk.Fact{}, err
-	}
-	if err := validateBoundary(observation.GenerationID, observation.CollectorInstanceID, "oci image index observation"); err != nil {
-		return sdk.Fact{}, err
-	}
-	payload := descriptorPayload(repository, descriptor, observation.Descriptor)
-	payload["collector_instance_id"] = observation.CollectorInstanceID
-	payload["manifests"] = descriptorMaps(observation.Manifests)
-	payload["correlation_anchors"] = []string{repository.RepositoryID, descriptor.Digest}
-	if err := mergeContractPayload(payload, func() (map[string]any, error) {
-		return factschema.EncodeOCIImageIndex(ociregistryv1.ImageIndex{
-			RepositoryID:        repository.RepositoryID,
-			Digest:              descriptor.Digest,
-			DescriptorID:        stringPtr(descriptor.DescriptorID),
-			MediaType:           stringPtr(descriptor.MediaType),
-			SizeBytes:           int64Ptr(observation.Descriptor.SizeBytes),
-			ArtifactType:        stringPtr(strings.TrimSpace(observation.Descriptor.ArtifactType)),
-			Manifests:           typedDescriptors(observation.Manifests),
-			CorrelationAnchors:  []string{repository.RepositoryID, descriptor.Digest},
-			CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
-		})
-	}); err != nil {
-		return sdk.Fact{}, err
-	}
-	return newEnvelope(effectiveScopeID(observation.ScopeID, repository.ScopeID), FactKindIndex, SchemaVersion, descriptor.DescriptorID, observation.GenerationID, observation.ObservedAt, observation.SourceURI, descriptor.DescriptorID, payload), nil
-}
-
 // NewDescriptorEnvelope builds the durable reusable descriptor fact.
 func NewDescriptorEnvelope(observation DescriptorObservation) (sdk.Fact, error) {
 	repository, descriptor, err := normalizedDescriptor(observation.Repository, observation.Descriptor)
@@ -215,6 +149,10 @@ func NewDescriptorEnvelope(observation DescriptorObservation) (sdk.Fact, error) 
 			SizeBytes:           int64Ptr(observation.Descriptor.SizeBytes),
 			ArtifactType:        stringPtr(strings.TrimSpace(observation.Descriptor.ArtifactType)),
 			CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+			Annotations:         redactedAnnotations(observation.Descriptor.Annotations),
+			OS:                  optionalString(observation.Descriptor.Platform.OS),
+			Architecture:        optionalString(observation.Descriptor.Platform.Architecture),
+			Variant:             optionalString(observation.Descriptor.Platform.Variant),
 		})
 	}); err != nil {
 		return sdk.Fact{}, err
@@ -442,38 +380,4 @@ func isSensitiveQueryKey(key string) bool {
 		"x-amz-signature",
 	}
 	return slices.Contains(sensitiveKeys, strings.ToLower(strings.TrimSpace(key)))
-}
-
-func redactedAnnotations(input map[string]string) map[string]string {
-	if len(input) == 0 {
-		return nil
-	}
-	output := make(map[string]string, len(input))
-	for key, value := range input {
-		if knownAnnotation(key) {
-			output[key] = sanitizeURL(value)
-			continue
-		}
-		output[key] = RedactedValue
-	}
-	return output
-}
-
-func knownAnnotation(key string) bool {
-	switch key {
-	case "org.opencontainers.image.created",
-		"org.opencontainers.image.description",
-		"org.opencontainers.image.documentation",
-		"org.opencontainers.image.revision",
-		"org.opencontainers.image.source",
-		"org.opencontainers.image.title",
-		"org.opencontainers.image.url",
-		"org.opencontainers.image.version",
-		"org.label-schema.build-date",
-		"org.label-schema.vcs-ref",
-		"org.label-schema.vcs-url":
-		return true
-	default:
-		return false
-	}
 }

@@ -9,7 +9,11 @@
 // reported-confidence fact builders for repositories, mutable tag
 // observations, manifests, image indexes, descriptors, referrers, and
 // warnings. Manifest facts may carry redacted image config provenance labels
-// when the runtime can fetch the config blob within its bounded scan limits.
+// when the runtime can fetch the config blob within its bounded scan limits,
+// and manifest and index facts carry the factschema multi-arch and provenance
+// fields (annotations, subject, platform, created, base image, source
+// repository and revision, and platform_manifests on an index) resolved by
+// ResolveImageProvenance from the ociregistryv1.ProvenanceAnnotationKeys.
 // Builders validate boundary fields, keep tag evidence separate from digest
 // identity, and redact unknown annotations, labels, or credential-bearing
 // URLs.

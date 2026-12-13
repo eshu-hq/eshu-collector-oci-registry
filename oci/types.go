@@ -180,6 +180,10 @@ type Platform struct {
 	OS           string
 	Architecture string
 	Variant      string
+	// OSVersion is the index entry's "os.version" (set for Windows images).
+	// It feeds PlatformManifest summaries and is not part of descriptor
+	// platform maps.
+	OSVersion string
 }
 
 // Descriptor is a digest-addressed OCI descriptor.
@@ -190,6 +194,42 @@ type Descriptor struct {
 	ArtifactType string
 	Annotations  map[string]string
 	Platform     Platform
+}
+
+// ImageConfig is the redaction-safe platform and build-time subset of an OCI
+// image config blob.
+type ImageConfig struct {
+	OS           string
+	Architecture string
+	Variant      string
+	OSVersion    string
+	Created      string
+}
+
+// ImageProvenance is the build and base-image provenance read from the
+// standard OCI annotation keys (ociregistryv1.ProvenanceAnnotationKeys) on a
+// manifest or index, or from the same keys as image config labels.
+type ImageProvenance struct {
+	Created          string
+	Licenses         string
+	Vendor           string
+	BaseImageName    string
+	BaseImageDigest  string
+	SourceRepository string
+	SourceRevision   string
+}
+
+// PlatformManifest summarizes one child manifest of an image index: the
+// platform selector read from the index plus the config digest, build time,
+// and provenance read from the fetched child. A child the collector did not
+// fetch carries only its index descriptor fields.
+type PlatformManifest struct {
+	Digest       string
+	MediaType    string
+	Platform     Platform
+	OSVersion    string
+	ConfigDigest string
+	Provenance   ImageProvenance
 }
 
 // RepositoryObservation is one repository ready for envelope emission.
@@ -223,11 +263,17 @@ type TagObservation struct {
 
 // ManifestObservation is one digest-addressed image manifest observation.
 type ManifestObservation struct {
-	Repository          RepositoryIdentity
-	ScopeID             string
-	Descriptor          Descriptor
+	Repository RepositoryIdentity
+	ScopeID    string
+	Descriptor Descriptor
+	// Annotations are the manifest's own top-level annotations. Descriptor
+	// annotations (from an index entry) are merged under them.
+	Annotations map[string]string
+	// Subject is the manifest's OCI subject descriptor, when set.
+	Subject             *Descriptor
 	Config              Descriptor
 	ConfigLabels        map[string]string
+	ImageConfig         ImageConfig
 	Layers              []Descriptor
 	SourceTag           string
 	GenerationID        string
@@ -239,10 +285,16 @@ type ManifestObservation struct {
 
 // IndexObservation is one digest-addressed image index observation.
 type IndexObservation struct {
-	Repository          RepositoryIdentity
-	ScopeID             string
-	Descriptor          Descriptor
-	Manifests           []Descriptor
+	Repository RepositoryIdentity
+	ScopeID    string
+	Descriptor Descriptor
+	Manifests  []Descriptor
+	// Annotations are the index's own top-level annotations.
+	Annotations map[string]string
+	// Subject is the index's OCI subject descriptor, when set.
+	Subject *Descriptor
+	// PlatformManifests summarize the child manifests, in index order.
+	PlatformManifests   []PlatformManifest
 	GenerationID        string
 	CollectorInstanceID string
 	FencingToken        int64

@@ -5,13 +5,14 @@ package distribution
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
@@ -22,7 +23,21 @@ import (
 const (
 	defaultHTTPTimeout       = 30 * time.Second
 	maxBlobReadBytes   int64 = 1 << 20
+	// maxManifestReadBytes bounds one manifest or index response body. The
+	// OCI Distribution spec lets registries reject manifests above 4 MiB, so a
+	// larger body is not a manifest the collector should buffer.
+	maxManifestReadBytes int64 = 4 << 20
 )
+
+// ErrResponseTooLarge reports a registry response body that exceeded the
+// client's explicit read limit for its operation. The body is not buffered
+// past the limit.
+var ErrResponseTooLarge = errors.New("OCI registry response body exceeds the read limit")
+
+// ErrDigestIntegrity reports manifest content that does not match the digest
+// the registry or the caller named for it. Collectors fail closed on it rather
+// than emitting facts for content whose identity cannot be trusted.
+var ErrDigestIntegrity = errors.New("OCI manifest digest integrity check failed")
 
 // ClientConfig configures the OCI Distribution HTTP client.
 type ClientConfig struct {
@@ -40,6 +55,14 @@ type Client struct {
 	password    string
 	bearerToken string
 	client      *http.Client
+
+	// mu guards repositoryTokens. A discovery scan may share one Client across
+	// concurrently scanned repositories.
+	mu sync.Mutex
+	// repositoryTokens holds bearer tokens minted from WWW-Authenticate
+	// challenges, keyed by repository path, because Distribution token
+	// services scope a token to one repository.
+	repositoryTokens map[string]string
 }
 
 // ManifestResponse is the raw manifest response plus registry-reported
@@ -59,9 +82,17 @@ type BlobResponse struct {
 	SizeBytes int64
 }
 
-// ReferrersResponse is the descriptor list returned by the Referrers API.
+// ReferrersResponse is the descriptor list returned by the Referrers API or
+// by the OCI 1.0 referrers tag schema fallback.
 type ReferrersResponse struct {
 	Referrers []oci.Descriptor
+	// Truncated is true when pagination stopped before the registry reported
+	// the last page: the page or referrer bound was reached, or a Link
+	// continuation was malformed, cross-origin, or cyclic.
+	Truncated bool
+	// TagSchema is true when the registry answered the Referrers API with 404
+	// and the referrers came from the OCI 1.0 "<alg>-<hex>" fallback tag.
+	TagSchema bool
 }
 
 // NewClient creates a provider-neutral OCI Distribution client.
@@ -173,9 +204,9 @@ func (c *Client) GetManifest(ctx context.Context, repository, reference string) 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return ManifestResponse{}, statusError("get_manifest", resp)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := readBoundedBody(resp, maxManifestReadBytes, "manifest")
 	if err != nil {
-		return ManifestResponse{}, fmt.Errorf("read OCI manifest body: %w", err)
+		return ManifestResponse{}, err
 	}
 	return ManifestResponse{
 		Body:      body,
@@ -208,45 +239,6 @@ func (c *Client) GetBlob(ctx context.Context, repository, digest string) (BlobRe
 	}, nil
 }
 
-// ListReferrers returns descriptors attached to one subject digest.
-func (c *Client) ListReferrers(ctx context.Context, repository, digest string) (ReferrersResponse, error) {
-	endpoint := "/v2/" + repositoryPath(repository) + "/referrers/" + url.PathEscape(strings.TrimSpace(digest))
-	resp, err := c.do(ctx, "list_referrers", http.MethodGet, endpoint, map[string]string{"Accept": oci.MediaTypeOCIImageIndex})
-	if err != nil {
-		return ReferrersResponse{}, err
-	}
-	defer closeBody(resp.Body)
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		return ReferrersResponse{}, statusError("list_referrers", resp)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ReferrersResponse{}, statusError("list_referrers", resp)
-	}
-	var decoded struct {
-		Manifests []struct {
-			MediaType    string            `json:"mediaType"`
-			Digest       string            `json:"digest"`
-			Size         int64             `json:"size"`
-			ArtifactType string            `json:"artifactType"`
-			Annotations  map[string]string `json:"annotations"`
-		} `json:"manifests"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return ReferrersResponse{}, fmt.Errorf("decode OCI referrers: %w", err)
-	}
-	referrers := make([]oci.Descriptor, 0, len(decoded.Manifests))
-	for _, manifest := range decoded.Manifests {
-		referrers = append(referrers, oci.Descriptor{
-			Digest:       manifest.Digest,
-			MediaType:    manifest.MediaType,
-			SizeBytes:    manifest.Size,
-			ArtifactType: manifest.ArtifactType,
-			Annotations:  manifest.Annotations,
-		})
-	}
-	return ReferrersResponse{Referrers: referrers}, nil
-}
-
 func (c *Client) do(
 	ctx context.Context,
 	operation string,
@@ -258,7 +250,28 @@ func (c *Client) do(
 	return c.doURL(ctx, operation, method, requestURL, headers)
 }
 
+// doURL sends one request and, when the registry answers 401 with a Bearer
+// WWW-Authenticate challenge for a repository endpoint, mints a token from the
+// challenge realm and retries the request exactly once with it.
 func (c *Client) doURL(
+	ctx context.Context,
+	operation string,
+	method string,
+	requestURL url.URL,
+	headers map[string]string,
+) (*http.Response, error) {
+	resp, err := c.send(ctx, operation, method, requestURL, headers)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	if !c.refreshBearerToken(ctx, requestURL, resp) {
+		return resp, nil
+	}
+	closeBody(resp.Body)
+	return c.send(ctx, operation, method, requestURL, headers)
+}
+
+func (c *Client) send(
 	ctx context.Context,
 	operation string,
 	method string,
@@ -285,10 +298,15 @@ func (c *Client) doURL(
 	return resp, nil
 }
 
-// applyAuth sets the configured credential on a request. A bearer token wins
-// over basic credentials. It is called for the initial request and re-applied on
-// same-host redirects so multi-hop registry fetches keep authenticating.
+// applyAuth sets the credential on a request. A token minted from a
+// challenge for the request's repository wins, then a configured bearer token,
+// then basic credentials. It is called for the initial request and re-applied
+// on same-host redirects so multi-hop registry fetches keep authenticating.
 func (c *Client) applyAuth(req *http.Request) {
+	if token := c.repositoryToken(repositoryKey(req.URL.Path)); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+		return
+	}
 	if c.bearerToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.bearerToken)
 		return
@@ -314,6 +332,23 @@ func repositoryPath(repository string) string {
 		parts[i] = url.PathEscape(part)
 	}
 	return strings.Join(parts, "/")
+}
+
+// readBoundedBody reads at most limit bytes of the response body and returns
+// ErrResponseTooLarge, without buffering the rest, when the registry declared
+// or sent more.
+func readBoundedBody(resp *http.Response, limit int64, what string) ([]byte, error) {
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("OCI %s body declares %d bytes, limit %d: %w", what, resp.ContentLength, limit, ErrResponseTooLarge)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read OCI %s body: %w", what, err)
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("OCI %s body exceeds %d bytes: %w", what, limit, ErrResponseTooLarge)
+	}
+	return body, nil
 }
 
 func closeBody(body io.Closer) {

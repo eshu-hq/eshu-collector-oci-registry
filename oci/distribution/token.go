@@ -15,6 +15,11 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 )
 
+// maxTokenResponseBytes bounds a token service response. Distribution tokens
+// are a few kilobytes; the cap only stops a hostile realm from making the
+// collector buffer an unbounded body.
+const maxTokenResponseBytes = 1 << 20
+
 // TokenConfig configures an OCI Distribution bearer-token request.
 type TokenConfig struct {
 	Realm    string
@@ -83,7 +88,11 @@ func FetchBearerToken(ctx context.Context, config TokenConfig) (string, error) {
 		Token       string `json:"token"`
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+	body, err := readBoundedBody(resp, maxTokenResponseBytes, "token")
+	if err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
 		return "", fmt.Errorf("decode OCI token response: %w", err)
 	}
 	if token := strings.TrimSpace(decoded.Token); token != "" {

@@ -49,6 +49,9 @@ Retryable:
 
 There's also `partial` to watch for, which isn't a failure at all:
 the registry hid the Referrers API, the tag list outgrew the bounded
-window, or multi-repository discovery (account-wide ECR or org-wide
-GHCR) hit the repository limit (`repository_list_truncated`), and all
-three show up as `oci_registry.warning` facts.
+window, multi-repository discovery (account-wide ECR or org-wide
+GHCR) hit the repository limit (`repository_list_truncated`), or a
+tag or multi-arch child manifest couldn't be read
+(`missing_manifest_digest`), and all four show up as
+`oci_registry.warning` facts. A manifest whose content doesn't match
+its digest is still `registry_terminal_failure`.

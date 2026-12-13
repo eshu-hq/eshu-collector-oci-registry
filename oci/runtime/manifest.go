@@ -15,18 +15,25 @@ import (
 
 type parsedManifest struct {
 	MediaType    string
+	ArtifactType string
+	Annotations  map[string]string
+	Subject      *oci.Descriptor
 	Config       oci.Descriptor
 	ConfigLabels map[string]string
+	ImageConfig  oci.ImageConfig
 	Layers       []oci.Descriptor
 	Manifests    []oci.Descriptor
 }
 
 func parseManifest(response distribution.ManifestResponse) (string, parsedManifest, error) {
 	var raw struct {
-		MediaType string          `json:"mediaType"`
-		Config    rawDescriptor   `json:"config"`
-		Layers    []rawDescriptor `json:"layers"`
-		Manifests []rawDescriptor `json:"manifests"`
+		MediaType    string            `json:"mediaType"`
+		ArtifactType string            `json:"artifactType"`
+		Annotations  map[string]string `json:"annotations"`
+		Subject      *rawDescriptor    `json:"subject"`
+		Config       rawDescriptor     `json:"config"`
+		Layers       []rawDescriptor   `json:"layers"`
+		Manifests    []rawDescriptor   `json:"manifests"`
 	}
 	if len(response.Body) > 0 {
 		if err := json.Unmarshal(response.Body, &raw); err != nil {
@@ -38,10 +45,16 @@ func parseManifest(response distribution.ManifestResponse) (string, parsedManife
 		mediaType = strings.TrimSpace(raw.MediaType)
 	}
 	parsed := parsedManifest{
-		MediaType: mediaType,
-		Config:    raw.Config.descriptor(),
-		Layers:    rawDescriptors(raw.Layers),
-		Manifests: rawDescriptors(raw.Manifests),
+		MediaType:    mediaType,
+		ArtifactType: strings.TrimSpace(raw.ArtifactType),
+		Annotations:  raw.Annotations,
+		Config:       raw.Config.descriptor(),
+		Layers:       rawDescriptors(raw.Layers),
+		Manifests:    rawDescriptors(raw.Manifests),
+	}
+	if raw.Subject != nil && strings.TrimSpace(raw.Subject.Digest) != "" {
+		subject := raw.Subject.descriptor()
+		parsed.Subject = &subject
 	}
 	return mediaType, parsed, nil
 }
@@ -54,8 +67,14 @@ func manifestDigest(response distribution.ManifestResponse) (string, string, boo
 	if len(response.Body) == 0 {
 		return "", "", false
 	}
-	sum := sha256.Sum256(response.Body)
-	return "sha256:" + hex.EncodeToString(sum[:]), oci.WarningComputedManifestDigest, true
+	return bodyDigest(response.Body), oci.WarningComputedManifestDigest, true
+}
+
+// bodyDigest returns the sha256 content digest of a manifest body, the only
+// digest algorithm descriptor identity accepts.
+func bodyDigest(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 type rawDescriptor struct {
@@ -68,6 +87,7 @@ type rawDescriptor struct {
 		OS           string `json:"os"`
 		Architecture string `json:"architecture"`
 		Variant      string `json:"variant"`
+		OSVersion    string `json:"os.version"`
 	} `json:"platform"`
 }
 
@@ -82,6 +102,7 @@ func (d rawDescriptor) descriptor() oci.Descriptor {
 			OS:           d.Platform.OS,
 			Architecture: d.Platform.Architecture,
 			Variant:      d.Platform.Variant,
+			OSVersion:    d.Platform.OSVersion,
 		},
 	}
 }

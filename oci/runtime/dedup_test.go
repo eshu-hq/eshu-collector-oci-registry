@@ -271,12 +271,16 @@ func TestSourceNextDeduplicatesSharedManifestDigest(t *testing.T) {
 func TestSourceNextDeduplicatesSharedImageIndexDigest(t *testing.T) {
 	t.Parallel()
 
+	// The platform child is content-addressed: the scan verifies a child
+	// fetched by digest against its body.
+	childBody := marshalJSON(t, map[string]any{"schemaVersion": 2, "mediaType": oci.MediaTypeOCIImageManifest})
+	childDigest := contentDigest(childBody)
 	indexBody := marshalJSON(t, map[string]any{
 		"schemaVersion": 2,
 		"mediaType":     oci.MediaTypeOCIImageIndex,
 		"manifests": []map[string]any{{
 			"mediaType": oci.MediaTypeOCIImageManifest,
-			"digest":    dedupManifestDigest1,
+			"digest":    childDigest,
 			"size":      512,
 			"platform":  map[string]any{"os": "linux", "architecture": "amd64"},
 		}},
@@ -286,6 +290,12 @@ func TestSourceNextDeduplicatesSharedImageIndexDigest(t *testing.T) {
 		MediaType: oci.MediaTypeOCIImageIndex,
 		Body:      indexBody,
 		SizeBytes: int64(len(indexBody)),
+	}
+	child := distribution.ManifestResponse{
+		Digest:    childDigest,
+		MediaType: oci.MediaTypeOCIImageManifest,
+		Body:      childBody,
+		SizeBytes: int64(len(childBody)),
 	}
 
 	for _, tc := range []struct {
@@ -302,7 +312,9 @@ func TestSourceNextDeduplicatesSharedImageIndexDigest(t *testing.T) {
 		{
 			name:         "unsupported referrers api",
 			referrersErr: regfail.RegistryHTTPFailure("ecr", "", "list_referrers", 404, nil),
-			wantWarnings: 1,
+			// One unsupported-referrers warning for the index and one for
+			// its fetched platform child.
+			wantWarnings: 2,
 			wantRefs:     0,
 		},
 	} {
@@ -312,8 +324,9 @@ func TestSourceNextDeduplicatesSharedImageIndexDigest(t *testing.T) {
 			client := &dedupRegistryClient{
 				tags: []string{"v2.0.0", "latest"},
 				manifests: map[string]distribution.ManifestResponse{
-					"latest": resp,
-					"v2.0.0": resp,
+					"latest":    resp,
+					"v2.0.0":    resp,
+					childDigest: child,
 				},
 				referrers: map[string]distribution.ReferrersResponse{
 					dedupIndexDigest: {
@@ -337,8 +350,10 @@ func TestSourceNextDeduplicatesSharedImageIndexDigest(t *testing.T) {
 			}
 			validateScanResult(t, collected, "oci-dedup-index-test")
 
-			if client.referrerCalls != 1 {
-				t.Fatalf("ListReferrers calls = %d, want 1", client.referrerCalls)
+			// The shared index digest is described once across both tags;
+			// its one platform child adds one per-platform referrers call.
+			if client.referrerCalls != 2 {
+				t.Fatalf("ListReferrers calls = %d, want 2 (index once, child once)", client.referrerCalls)
 			}
 			var tags []string
 			var indexes, referrers, warnings int

@@ -35,7 +35,7 @@ The full table lives in the [facts reference](../reference/facts.md). It mirrors
 Eshu hasn't checked the bytes itself.
 
 
-The component is `dev.eshu.collector.oci-registry`, version `0.2.1`,
+The component is `dev.eshu.collector.oci-registry`, version `0.3.0`,
 collector kind `oci_registry`. It declares Eshu core `>=0.0.5 <0.2.0`
 and speaks `collector-sdk/v1alpha1` over the process adapter.
 
@@ -46,8 +46,8 @@ The step-by-step flow is the
 the wider picture is the
 [system context](../diagrams/README.md#system-context).
 A run ends as `complete`, `partial` (the registry hid the Referrers
-API or the tag list passed the bounded window; both become warning
-facts), `retryable` (rate limits, network errors, server 5xx), or
+API, the tag list passed the bounded window, or a tag or child
+manifest couldn't be read; each becomes a warning fact), `retryable` (rate limits, network errors, server 5xx), or
 `terminal` (login refused, missing repository, bad setup, spent
 budget). A failed run returns no facts, and a cancelled run returns no
 result at all. The collector never returns `unchanged`, because the

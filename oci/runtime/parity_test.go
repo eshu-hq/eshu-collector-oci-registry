@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 )
@@ -32,6 +34,10 @@ type stubRegistryClient struct {
 	manifestErr       error
 	referrers         distribution.ReferrersResponse
 	referrersErr      error
+	// children serves digest-addressed index children. A digest reference
+	// that is neither a child nor the stub manifest's own digest is a 404, so
+	// a stub index never answers its children with its own body.
+	children map[string]distribution.ManifestResponse
 }
 
 func (s *stubRegistryClient) Ping(context.Context) error { return nil }
@@ -43,9 +49,15 @@ func (s *stubRegistryClient) ListTags(_ context.Context, _ string, _ int) (distr
 	}, nil
 }
 
-func (s *stubRegistryClient) GetManifest(_ context.Context, _, _ string) (distribution.ManifestResponse, error) {
+func (s *stubRegistryClient) GetManifest(_ context.Context, _, reference string) (distribution.ManifestResponse, error) {
 	if s.manifestErr != nil {
 		return distribution.ManifestResponse{}, s.manifestErr
+	}
+	if child, ok := s.children[reference]; ok {
+		return child, nil
+	}
+	if strings.HasPrefix(reference, "sha256:") && reference != s.manifest.Digest {
+		return distribution.ManifestResponse{}, regfail.RegistryHTTPFailure("oci", "", "get_manifest", 404, nil)
 	}
 	return s.manifest, nil
 }
@@ -128,13 +140,17 @@ func parityLiveSource(t *testing.T) *Source {
 		// the warning message and therefore its stable key.
 		referrersErr: errors.New("referrers API not supported by this registry"),
 	}
+	// The index's platform child is content-addressed: the scan verifies a
+	// child fetched by digest against its body.
+	childBody := parityManifestBody(t)
+	childDigest := contentDigest(childBody)
 	indexBody, err := json.Marshal(map[string]any{
 		"schemaVersion": 2,
 		"mediaType":     oci.MediaTypeOCIImageIndex,
 		"manifests": []map[string]any{
 			{
 				"mediaType": oci.MediaTypeOCIImageManifest,
-				"digest":    parityManifestDigest,
+				"digest":    childDigest,
 				"size":      512,
 			},
 			{
@@ -149,6 +165,12 @@ func parityLiveSource(t *testing.T) *Source {
 	}
 	indexClient := &stubRegistryClient{
 		tags: []string{"multiarch"},
+		children: map[string]distribution.ManifestResponse{childDigest: {
+			Digest:    childDigest,
+			MediaType: oci.MediaTypeOCIImageManifest,
+			Body:      childBody,
+			SizeBytes: int64(len(childBody)),
+		}},
 		manifest: distribution.ManifestResponse{
 			Digest:    parityReferrerDigest,
 			MediaType: oci.MediaTypeOCIImageIndex,

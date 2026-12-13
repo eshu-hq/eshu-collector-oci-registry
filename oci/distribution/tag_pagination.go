@@ -108,7 +108,7 @@ func (c *Client) ListTags(ctx context.Context, repository string, limit int) (Ta
 		if len(tags) >= limit || len(tags) == before {
 			return TagListResponse{Tags: tags, Complete: false}, nil
 		}
-		nextURL, validNext := c.safeTagListNextURL(requestURL, endpoint, nextReference)
+		nextURL, validNext := c.safeNextURL(requestURL, endpoint, nextReference)
 		if !validNext {
 			return TagListResponse{Tags: tags, Complete: false}, nil
 		}
@@ -235,7 +235,9 @@ func splitLinkHeader(value string) ([]string, bool) {
 	return append(links, last), true
 }
 
-func (c *Client) safeTagListNextURL(currentURL url.URL, endpoint, reference string) (url.URL, bool) {
+// safeNextURL resolves a Link continuation and accepts it only on the
+// client's origin and the exact endpoint path, without userinfo or fragment.
+func (c *Client) safeNextURL(currentURL url.URL, endpoint, reference string) (url.URL, bool) {
 	parsed, err := url.Parse(reference)
 	if err != nil {
 		return url.URL{}, false
