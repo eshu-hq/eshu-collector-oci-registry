@@ -69,7 +69,7 @@ The host checks the result and owns claims and commits.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
 version: `github.com/eshu-hq/eshu-sdk/collector v0.2.0-rc.4` and
-`github.com/eshu-hq/eshu-sdk/factschema v0.1.0-rc.19`, on Go `1.26.11`.
+`github.com/eshu-hq/eshu-sdk/factschema v0.1.0-rc.24`, on Go `1.26.12`.
 
 ## Development
 

@@ -181,6 +181,7 @@ func manifestDigestIntegrityError(message string) error {
 			Provider:  "ecr",
 			Operation: "get_manifest",
 			Message:   message,
+			Cause:     distribution.ErrDigestIntegrity,
 		},
 	}
 }

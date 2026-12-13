@@ -86,12 +86,14 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		layerDigest1 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 		cfgDigest2   = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 		layerDigest2 = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
-		amd64Digest  = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
-		arm64Digest  = "sha256:6666666666666666666666666666666666666666666666666666666666666666"
 	)
 
 	ociSingleBody, ociSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest1, layerDigest1)
 	dockerSingleBody, dockerSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeDockerImageManifest, cfgDigest2, layerDigest2)
+	// The index and the manifest list share two real, content-addressed
+	// platform children, which the runtime fetches by digest (#49).
+	amd64Body, amd64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest2, layerDigest1)
+	arm64Body, arm64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest1, layerDigest2)
 	ociIndexBody, ociIndexDigest := marshaledIndexWithMediaType(t, oci.MediaTypeOCIImageIndex, oci.MediaTypeOCIImageManifest, amd64Digest, arm64Digest)
 	dockerListBody, dockerListDigest := marshaledIndexWithMediaType(t, oci.MediaTypeDockerManifestList, oci.MediaTypeDockerImageManifest, amd64Digest, arm64Digest)
 
@@ -104,6 +106,8 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		"v2-docker-single": {body: dockerSingleBody, mediaType: oci.MediaTypeDockerImageManifest},
 		"v3-oci-index":     {body: ociIndexBody, mediaType: oci.MediaTypeOCIImageIndex},
 		"v4-docker-list":   {body: dockerListBody, mediaType: oci.MediaTypeDockerManifestList},
+		amd64Digest:        {body: amd64Body, mediaType: oci.MediaTypeOCIImageManifest},
+		arm64Digest:        {body: arm64Body, mediaType: oci.MediaTypeOCIImageManifest},
 	}
 
 	var distManifestCalls atomic.Int32
@@ -178,8 +182,9 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 	if !ok {
 		t.Fatal("Source.Next() ok = false, want true")
 	}
-	if distManifestCalls.Load() != 4 {
-		t.Fatalf("Distribution manifest calls for private ECR = %d, want 4", distManifestCalls.Load())
+	// Four tags plus the two shared platform children, each fetched once.
+	if distManifestCalls.Load() != 6 {
+		t.Fatalf("Distribution manifest calls for private ECR = %d, want 6", distManifestCalls.Load())
 	}
 
 	seenManifests := map[string]bool{}
@@ -204,6 +209,9 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 
 	if !seenManifests[ociSingleDigest] || !seenManifests[dockerSingleDigest] {
 		t.Fatalf("emitted manifests = %v, want %q and %q", seenManifests, ociSingleDigest, dockerSingleDigest)
+	}
+	if !seenManifests[amd64Digest] || !seenManifests[arm64Digest] {
+		t.Fatalf("emitted manifests = %v, want platform children %q and %q", seenManifests, amd64Digest, arm64Digest)
 	}
 	if !seenIndexes[ociIndexDigest] || !seenIndexes[dockerListDigest] {
 		t.Fatalf("emitted indexes = %v, want %q and %q", seenIndexes, ociIndexDigest, dockerListDigest)
@@ -243,7 +251,7 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 			t.Fatalf("GetManifest(%s) Digest = %q, want empty on unwrapped Distribution client", host, resp.Digest)
 		}
 	}
-	if distManifestCalls.Load() != 6 {
-		t.Fatalf("Distribution manifest calls after public/proxy fetches = %d, want 6", distManifestCalls.Load())
+	if distManifestCalls.Load() != 8 {
+		t.Fatalf("Distribution manifest calls after public/proxy fetches = %d, want 8", distManifestCalls.Load())
 	}
 }

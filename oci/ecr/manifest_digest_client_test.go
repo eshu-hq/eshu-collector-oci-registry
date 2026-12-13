@@ -225,6 +225,9 @@ func TestManifestDigestClientDigestReferenceIntegrityGuard(t *testing.T) {
 			if regErr.FailureClass() != regfail.RegistryFailureTerminal {
 				t.Fatalf("FailureClass() = %q, want %q", regErr.FailureClass(), regfail.RegistryFailureTerminal)
 			}
+			if !errors.Is(err, distribution.ErrDigestIntegrity) {
+				t.Fatalf("error = %v, want errors.Is distribution.ErrDigestIntegrity so the scan fails closed", err)
+			}
 			if regErr.FailureDetails() != "provider=ecr operation=get_manifest" {
 				t.Fatalf("FailureDetails() = %q, want %q", regErr.FailureDetails(), "provider=ecr operation=get_manifest")
 			}
@@ -284,6 +287,9 @@ func TestManifestDigestClientPresentHeaderDigestGuard(t *testing.T) {
 			var regErr regfail.RegistryFailure
 			if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureTerminal {
 				t.Fatalf("error = %v, want RegistryFailureTerminal", err)
+			}
+			if !errors.Is(err, distribution.ErrDigestIntegrity) {
+				t.Fatalf("error = %v, want errors.Is distribution.ErrDigestIntegrity", err)
 			}
 			if strings.Contains(err.Error(), wrongDigest) || strings.Contains(err.Error(), goodDigest) {
 				t.Fatalf("error %q leaked digest value", err.Error())

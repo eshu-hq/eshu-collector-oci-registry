@@ -5,6 +5,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -19,6 +20,13 @@ import (
 // ScopeKindContainerRegistryRepository is the scope kind of an OCI registry
 // repository scan. The host owns scope admission; the collector echoes it.
 const ScopeKindContainerRegistryRepository = "container_registry_repository"
+
+// Referrer source paths recorded on referrer facts: the Referrers API, or the
+// OCI 1.0 referrers tag schema a registry without that API serves.
+const (
+	referrersAPIPath       = "/v2/<repository>/referrers/<digest>"
+	referrersTagSchemaPath = "/v2/<repository>/manifests/<alg>-<hex>"
+)
 
 // RegistryClient is the narrow OCI Distribution contract used by the runtime.
 type RegistryClient interface {
@@ -184,18 +192,21 @@ func (s *Source) buildFacts(
 	observedAt time.Time,
 	references []string,
 ) ([]sdk.Fact, []ociReferenceDigest, error) {
-	facts := make([]sdk.Fact, 0, 1+(len(references)*4))
-	refDigests := make([]ociReferenceDigest, 0, len(references))
-	seenManifests := make(map[string]struct{}, len(references))
-	seenDescriptors := make(map[string]struct{})
-	seenWarnings := make(map[string]struct{})
-	seenReferrers := make(map[string]struct{})
-	appendUnique := func(seen map[string]struct{}, fact sdk.Fact) {
-		if _, dup := seen[fact.StableKey]; dup {
-			return
-		}
-		seen[fact.StableKey] = struct{}{}
-		facts = append(facts, fact)
+	scan := &manifestScan{
+		source:              s,
+		client:              client,
+		target:              target,
+		collectorInstanceID: collectorInstanceID,
+		generationID:        generationID,
+		observedAt:          observedAt,
+		facts:               make([]sdk.Fact, 0, 1+(len(references)*4)),
+		refDigests:          make([]ociReferenceDigest, 0, len(references)),
+		seenManifests:       make(map[string]struct{}, len(references)),
+		seenDescriptors:     make(map[string]struct{}),
+		seenWarnings:        make(map[string]struct{}),
+		seenReferrers:       make(map[string]struct{}),
+		summaries:           make(map[string]oci.PlatformManifest, len(references)),
+		unavailable:         make(map[string]struct{}),
 	}
 	repositoryFact, err := oci.NewRepositoryEnvelope(oci.RepositoryObservation{
 		Identity:            target.identity(),
@@ -211,101 +222,20 @@ func (s *Source) buildFacts(
 	if err != nil {
 		return nil, nil, err
 	}
-	facts = append(facts, repositoryFact)
+	scan.facts = append(scan.facts, repositoryFact)
 
 	for _, reference := range references {
-		manifest, err := client.GetManifest(ctx, target.Repository, reference)
-		if err != nil {
-			return nil, nil, fmt.Errorf("get OCI manifest: %w", err)
-		}
-		mediaType, parsed, err := parseManifest(manifest)
-		if err != nil {
-			return nil, nil, fmt.Errorf("parse OCI manifest: %w", err)
-		}
-		digest, digestWarning, ok := manifestDigest(manifest)
-		if !ok {
-			warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, oci.WarningMissingManifestDigest, reference, "")
-			if warningErr != nil {
-				return nil, nil, warningErr
-			}
-			appendUnique(seenWarnings, warning)
-			refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digestWarning: oci.WarningMissingManifestDigest})
-			continue
-		}
-		normalizedDigest := strings.ToLower(strings.TrimSpace(digest))
-		refDigests = append(refDigests, ociReferenceDigest{repository: target.Repository, reference: reference, digest: normalizedDigest, digestWarning: digestWarning})
-		if digestWarning != "" {
-			warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, digestWarning, reference, digest)
-			if warningErr != nil {
-				return nil, nil, warningErr
-			}
-			appendUnique(seenWarnings, warning)
-		}
-
-		tagFact, err := oci.NewTagObservationEnvelope(oci.TagObservation{
-			Repository:          target.identity(),
-			ScopeID:             target.ScopeIDOverride,
-			Tag:                 reference,
-			Digest:              digest,
-			MediaType:           mediaType,
-			GenerationID:        generationID,
-			CollectorInstanceID: collectorInstanceID,
-			FencingToken:        target.FencingToken,
-			ObservedAt:          observedAt,
-			SourceURI:           target.SourceURI,
-		})
-		if err != nil {
+		if err := scan.scanReference(ctx, reference); err != nil {
 			return nil, nil, err
-		}
-		facts = append(facts, tagFact)
-
-		// Multiple tags in the same repository often resolve to the same digest.
-		// Emit every tag observation above, but emit digest-addressed manifest,
-		// index, descriptor, and referrer facts once per repository scan so
-		// stable keys never collide on differing source_tag values.
-		if _, seen := seenManifests[normalizedDigest]; seen {
-			continue
-		}
-		seenManifests[normalizedDigest] = struct{}{}
-
-		descriptor := oci.Descriptor{Digest: digest, MediaType: mediaType, SizeBytes: manifest.SizeBytes}
-		configLabels, configWarnings, err := s.configProvenanceLabels(
-			ctx,
-			client,
-			target,
-			collectorInstanceID,
-			generationID,
-			observedAt,
-			parsed.Config,
-		)
-		if err != nil {
-			return nil, nil, err
-		}
-		parsed.ConfigLabels = configLabels
-		for _, warning := range configWarnings {
-			appendUnique(seenWarnings, warning)
-		}
-
-		factsForManifest, err := s.manifestFacts(target, collectorInstanceID, generationID, observedAt, reference, descriptor, parsed, seenDescriptors)
-		if err != nil {
-			return nil, nil, err
-		}
-		facts = append(facts, factsForManifest...)
-		referrerFacts, err := s.referrerFacts(ctx, client, target, collectorInstanceID, generationID, observedAt, descriptor)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, fact := range referrerFacts {
-			if fact.Kind == oci.FactKindWarning {
-				appendUnique(seenWarnings, fact)
-				continue
-			}
-			appendUnique(seenReferrers, fact)
 		}
 	}
-	return facts, refDigests, nil
+	scan.flushDeferred()
+	s.logScanBounds(ctx, target, scan)
+	return scan.facts, scan.refDigests, nil
 }
 
+// manifestFacts builds the image manifest fact plus one descriptor fact per
+// config and layer descriptor not yet emitted in this scan.
 func (s *Source) manifestFacts(
 	target TargetConfig,
 	collectorInstanceID string,
@@ -316,30 +246,40 @@ func (s *Source) manifestFacts(
 	parsed parsedManifest,
 	seenDescriptors map[string]struct{},
 ) ([]sdk.Fact, error) {
-	switch mediaFamily(descriptor.MediaType) {
-	case "image_index":
-		fact, err := oci.NewImageIndexEnvelope(oci.IndexObservation{
+	facts := make([]sdk.Fact, 0, 2+len(parsed.Layers))
+	manifestFact, err := oci.NewManifestEnvelope(oci.ManifestObservation{
+		Repository:          target.identity(),
+		ScopeID:             target.ScopeIDOverride,
+		Descriptor:          descriptor,
+		Annotations:         parsed.Annotations,
+		Subject:             parsed.Subject,
+		Config:              parsed.Config,
+		ConfigLabels:        parsed.ConfigLabels,
+		ImageConfig:         parsed.ImageConfig,
+		Layers:              parsed.Layers,
+		SourceTag:           sourceTag,
+		GenerationID:        generationID,
+		CollectorInstanceID: collectorInstanceID,
+		FencingToken:        target.FencingToken,
+		ObservedAt:          observedAt,
+		SourceURI:           target.SourceURI,
+	})
+	if err != nil {
+		return nil, err
+	}
+	facts = append(facts, manifestFact)
+	for _, child := range append([]oci.Descriptor{parsed.Config}, parsed.Layers...) {
+		normalizedChildDigest := strings.ToLower(strings.TrimSpace(child.Digest))
+		if normalizedChildDigest == "" {
+			continue
+		}
+		if _, seen := seenDescriptors[normalizedChildDigest]; seen {
+			continue
+		}
+		childFact, err := oci.NewDescriptorEnvelope(oci.DescriptorObservation{
 			Repository:          target.identity(),
 			ScopeID:             target.ScopeIDOverride,
-			Descriptor:          descriptor,
-			Manifests:           parsed.Manifests,
-			GenerationID:        generationID,
-			CollectorInstanceID: collectorInstanceID,
-			FencingToken:        target.FencingToken,
-			ObservedAt:          observedAt,
-			SourceURI:           target.SourceURI,
-		})
-		return []sdk.Fact{fact}, err
-	default:
-		facts := make([]sdk.Fact, 0, 2+len(parsed.Layers))
-		manifestFact, err := oci.NewManifestEnvelope(oci.ManifestObservation{
-			Repository:          target.identity(),
-			ScopeID:             target.ScopeIDOverride,
-			Descriptor:          descriptor,
-			Config:              parsed.Config,
-			ConfigLabels:        parsed.ConfigLabels,
-			Layers:              parsed.Layers,
-			SourceTag:           sourceTag,
+			Descriptor:          child,
 			GenerationID:        generationID,
 			CollectorInstanceID: collectorInstanceID,
 			FencingToken:        target.FencingToken,
@@ -349,33 +289,10 @@ func (s *Source) manifestFacts(
 		if err != nil {
 			return nil, err
 		}
-		facts = append(facts, manifestFact)
-		for _, child := range append([]oci.Descriptor{parsed.Config}, parsed.Layers...) {
-			normalizedChildDigest := strings.ToLower(strings.TrimSpace(child.Digest))
-			if normalizedChildDigest == "" {
-				continue
-			}
-			if _, seen := seenDescriptors[normalizedChildDigest]; seen {
-				continue
-			}
-			childFact, err := oci.NewDescriptorEnvelope(oci.DescriptorObservation{
-				Repository:          target.identity(),
-				ScopeID:             target.ScopeIDOverride,
-				Descriptor:          child,
-				GenerationID:        generationID,
-				CollectorInstanceID: collectorInstanceID,
-				FencingToken:        target.FencingToken,
-				ObservedAt:          observedAt,
-				SourceURI:           target.SourceURI,
-			})
-			if err != nil {
-				return nil, err
-			}
-			seenDescriptors[normalizedChildDigest] = struct{}{}
-			facts = append(facts, childFact)
-		}
-		return facts, nil
+		seenDescriptors[normalizedChildDigest] = struct{}{}
+		facts = append(facts, childFact)
 	}
+	return facts, nil
 }
 
 func (s *Source) referrerFacts(
@@ -386,14 +303,21 @@ func (s *Source) referrerFacts(
 	generationID string,
 	observedAt time.Time,
 	subject oci.Descriptor,
-) ([]sdk.Fact, error) {
+) ([]sdk.Fact, bool, error) {
 	referrers, err := client.ListReferrers(ctx, target.Repository, subject.Digest)
 	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return nil, false, fmt.Errorf("list OCI referrers: %w", err)
+		}
 		warning, warningErr := s.warningFact(target, collectorInstanceID, generationID, observedAt, oci.WarningUnsupportedReferrersAPI, err.Error(), subject.Digest)
 		if warningErr != nil {
-			return nil, warningErr
+			return nil, false, warningErr
 		}
-		return []sdk.Fact{warning}, nil
+		return []sdk.Fact{warning}, false, nil
+	}
+	sourceAPIPath := referrersAPIPath
+	if referrers.TagSchema {
+		sourceAPIPath = referrersTagSchemaPath
 	}
 	facts := make([]sdk.Fact, 0, len(referrers.Referrers))
 	for _, referrer := range referrers.Referrers {
@@ -402,7 +326,7 @@ func (s *Source) referrerFacts(
 			ScopeID:             target.ScopeIDOverride,
 			Subject:             subject,
 			Referrer:            referrer,
-			SourceAPIPath:       "/v2/<repository>/referrers/<digest>",
+			SourceAPIPath:       sourceAPIPath,
 			GenerationID:        generationID,
 			CollectorInstanceID: collectorInstanceID,
 			FencingToken:        target.FencingToken,
@@ -410,11 +334,11 @@ func (s *Source) referrerFacts(
 			SourceURI:           target.SourceURI,
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		facts = append(facts, fact)
 	}
-	return facts, nil
+	return facts, referrers.Truncated, nil
 }
 
 func (s *Source) warningFact(

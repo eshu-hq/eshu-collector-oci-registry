@@ -74,6 +74,13 @@ Packages REST API can reject GitHub App installation tokens
 `packages: read` or repository access is missing); when org-wide
 discovery is rejected on App tokens, switch the target to a classic PAT
 with `read:packages` via `bearer_token_env`.
+When a generic registry answers with a Bearer token challenge, the
+collector sends `username_env`/`password_env` only to a token realm on
+the registry's own host. A realm on another host gets an anonymous
+token request, so a private repository behind a token service on a
+separate host fails as `registry_auth_denied`; use the provider adapter
+for that registry (for example `provider: dockerhub`) or a
+`bearer_token_env` token instead.
 Public repositories can use `auth_mode: anonymous` with no login at
 all. Either way, secret values never appear in facts, source
 addresses, logs, or status messages.
@@ -94,7 +101,10 @@ host sends also work. Every field is optional; a missing or
 non-positive value falls back to the top-level limits, then to
 built-in defaults. A repository with many tags can pass the host's
 default 4 MiB output cap, so raise `process.stdout_limit_bytes` and
-`limits.max_result_bytes` together. The collector fails with
+`limits.max_result_bytes` together. Multi-arch tags count more than
+before: each fetched platform child adds its own manifest, config, and
+layer facts, so a repository of multi-arch images may need higher
+`max_records_per_claim` and `max_result_bytes`. The collector fails with
 `result_budget_exceeded` rather than let the host drop an oversized
 result.
 
@@ -116,9 +126,9 @@ the SDK repo shows up as a related repo in the README.
 
 | Module | Version |
 | --- | --- |
-| Go | `1.26.11` |
+| Go | `1.26.12` |
 | `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
-| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.19.0.20261203170647-732342ee5fe1` |
+| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.24` |
 | `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, and repository discovery) |
 | `github.com/aws/aws-sdk-go-v2/config` | `v1.33.17` |
 | `github.com/aws/aws-sdk-go-v2/credentials` | `v1.20.17` |

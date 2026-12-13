@@ -21,13 +21,15 @@ import (
 
 // degradedWarningCodes are the in-band warning codes that mark a scan as
 // degraded coverage: the registry hid the referrers API, the tag list
-// exceeded the bounded window, or account-wide repository discovery was
-// truncated. Other warnings (computed digests, config-blob reads) are
-// informational and keep the generation complete.
+// exceeded the bounded window, account-wide repository discovery was
+// truncated, or a tag or index child manifest could not be read. Other
+// warnings (computed digests, config-blob reads) are informational and keep
+// the generation complete.
 var degradedWarningCodes = map[string]struct{}{
 	oci.WarningUnsupportedReferrersAPI: {},
 	oci.WarningTagListTruncated:        {},
 	oci.WarningRepositoryListTruncated: {},
+	oci.WarningMissingManifestDigest:   {},
 }
 
 const (
@@ -196,7 +198,7 @@ func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, s
 }
 
 // degradedCoverage reports whether the scan carries degraded coverage: any
-// warning fact whose code marks hidden referrers or a cut tag window.
+// warning fact whose code is in degradedWarningCodes.
 func degradedCoverage(facts []sdk.Fact) (bool, int) {
 	warnings := 0
 	degraded := false
