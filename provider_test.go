@@ -248,11 +248,22 @@ func TestNewECRDistributionClientReportsAuthorizationFailure(t *testing.T) {
 	}
 }
 
+// writeMalformedAWSConfig writes an invalid shared-config file to a temporary
+// path so aws-sdk-go-v2/config fails shared-config loading deterministically
+// without touching the network. (Pointing AWS_CONFIG_FILE at a directory is
+// treated as a missing file starting in aws-sdk-go-v2/config v1.34.)
+func writeMalformedAWSConfig(t *testing.T) string {
+	t.Helper()
+	configFile := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(configFile, []byte("[default]\nmax_attempts = not-a-number\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return configFile
+}
+
 func TestNewECRDistributionClientReportsConfigFailure(t *testing.T) {
 	pinAWSEnv(t, "")
-	// A directory where the SDK expects an INI file fails shared-config
-	// loading deterministically.
-	t.Setenv("AWS_CONFIG_FILE", t.TempDir())
+	t.Setenv("AWS_CONFIG_FILE", writeMalformedAWSConfig(t))
 
 	client, err := newECRDistributionClient(context.Background(), runtime.TargetConfig{
 		Region:       "us-east-1",
