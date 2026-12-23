@@ -165,9 +165,7 @@ func TestHandleRejectsBadFencingToken(t *testing.T) {
 // pinned base URL regardless of the target registry.)
 func TestHandleServesWithNilClientFactory(t *testing.T) {
 	pinAWSEnv(t, "")
-	// A directory where the SDK expects an INI file fails shared-config
-	// loading deterministically.
-	t.Setenv("AWS_CONFIG_FILE", t.TempDir())
+	t.Setenv("AWS_CONFIG_FILE", writeMalformedAWSConfig(t))
 
 	mapped, err := mapTarget(targetJSON{
 		Provider:   "ecr",
