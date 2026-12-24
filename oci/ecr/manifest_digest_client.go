@@ -13,10 +13,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const mediaTypeOCIArtifactManifest = "application/vnd.oci.artifact.manifest.v1+json"
@@ -177,7 +177,7 @@ func manifestDigestIntegrityError(message string) error {
 		Class:   regfail.RegistryFailureTerminal,
 		Message: message,
 		Details: "provider=ecr operation=get_manifest",
-		Cause: httpx.HTTPError{
+		Cause: transport.HTTPError{
 			Provider:  "ecr",
 			Operation: "get_manifest",
 			Message:   message,

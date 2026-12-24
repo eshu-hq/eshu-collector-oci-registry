@@ -14,8 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const assumeRoleSessionName = "eshu-collector-oci-registry-read"
@@ -85,7 +85,7 @@ func safeAWSError(ctx context.Context, service, operation string, err error) err
 		}
 	}
 	class := regfail.RegistryFailureTerminal
-	if httpx.IsTransientTransportError(ctx, err) {
+	if transport.IsTransientTransportError(ctx, err) {
 		class = regfail.RegistryFailureRetryable
 	}
 	return regfail.RegistryFailure{

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -63,7 +63,7 @@ type Failure struct {
 // missing repositories, and other non-retryable statuses fail terminal;
 // transient transport errors, retryable statuses, and rate limiting retry.
 func classifyFailure(ctx context.Context, err error) Failure {
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if errors.As(err, &httpErr) && httpErr.StatusCode >= 100 && httpErr.StatusCode <= 599 {
 		class := regfail.RegistryFailureClassForHTTPStatus(httpErr.StatusCode)
 		failure := Failure{Class: class, HTTPStatus: httpErr.StatusCode}
@@ -77,7 +77,7 @@ func classifyFailure(ctx context.Context, err error) Failure {
 			failure.Operation = operation
 		}
 		if unwrapped := errors.Unwrap(httpErr); unwrapped != nil {
-			provider := httpx.ClassifyProviderFailure(ComponentID, unwrapped, ociStatusPolicy, httpx.FailureRetryable)
+			provider := transport.ClassifyProviderFailure(ComponentID, unwrapped, ociStatusPolicy, transport.FailureRetryable)
 			if provider.FailureOperation() != "" && failure.Operation == "" {
 				failure.Operation = provider.FailureOperation()
 			}
@@ -95,7 +95,7 @@ func classifyFailure(ctx context.Context, err error) Failure {
 		// provider retry guidance on the nested HTTP error. Fall back to the
 		// bounded operation token in RegistryFailure.Details when no nested
 		// HTTPError is present (for example, AWS SDK failures).
-		var nested httpx.HTTPError
+		var nested transport.HTTPError
 		_ = errors.As(err, &nested)
 		operation := nested.Operation
 		if operation == "" {
@@ -112,7 +112,7 @@ func classifyFailure(ctx context.Context, err error) Failure {
 		}
 		return failure
 	}
-	if httpx.IsTransientTransportError(ctx, err) {
+	if transport.IsTransientTransportError(ctx, err) {
 		return Failure{Class: regfail.RegistryFailureRetryable}
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -151,9 +151,9 @@ func operationFromDetails(details string) string {
 // ociStatusPolicy maps HTTP statuses to the OCI failure vocabulary. Auth
 // denials and missing repositories fail terminal; retryable statuses and rate
 // limiting retry.
-var ociStatusPolicy = httpx.StatusPolicy{
-	AuthDeniedClass: httpx.FailureAuthDenied,
-	NotFoundClass:   httpx.FailureNotFound,
+var ociStatusPolicy = transport.StatusPolicy{
+	AuthDeniedClass: transport.FailureAuthDenied,
+	NotFoundClass:   transport.FailureNotFound,
 }
 
 // failureResult builds the SDK result for a failed claim: terminal when

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -214,7 +214,7 @@ func TestClientClassifiesStatusFailureWithoutLeakingRepositoryPath(t *testing.T)
 			if got := failureDetails(err); got != tt.wantDetails {
 				t.Fatalf("FailureDetails() = %q, want %q", got, tt.wantDetails)
 			}
-			var httpErr httpx.HTTPError
+			var httpErr transport.HTTPError
 			if !errors.As(err, &httpErr) {
 				t.Fatalf("ListTags() error = %T %[1]v, want SDK HTTPError cause", err)
 			}
@@ -251,7 +251,7 @@ func TestClientTransportFailureWrapsSDKHTTPErrorWithoutLeakingRequestDetails(t *
 	if got := failureClass(err); got != "registry_retryable_failure" {
 		t.Fatalf("FailureClass() = %q, want registry_retryable_failure", got)
 	}
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("GetManifest() error = %T %[1]v, want SDK HTTPError cause", err)
 	}

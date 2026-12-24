@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -97,7 +97,7 @@ type ReferrersResponse struct {
 
 // NewClient creates a provider-neutral OCI Distribution client.
 func NewClient(config ClientConfig) (*Client, error) {
-	baseURL, err := httpx.ParseBaseURL("oci distribution", config.BaseURL)
+	baseURL, err := transport.ParseBaseURL("oci distribution", config.BaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func NewClient(config ClientConfig) (*Client, error) {
 	}
 	client := config.Client
 	if client == nil {
-		client = httpx.DefaultClient(defaultHTTPTimeout)
+		client = transport.DefaultHTTPClient(defaultHTTPTimeout)
 	}
 	c := &Client{
 		baseURL:     baseURL,
@@ -288,7 +288,7 @@ func (c *Client) send(
 	c.applyAuth(req)
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, regfail.RegistryTransportFailure("oci", "", operation, httpx.HTTPError{
+		return nil, regfail.RegistryTransportFailure("oci", "", operation, transport.HTTPError{
 			Provider:  "oci",
 			Message:   "request failed",
 			Operation: operation,
@@ -356,11 +356,11 @@ func closeBody(body io.Closer) {
 }
 
 func statusError(operation string, response *http.Response) error {
-	return regfail.RegistryHTTPFailure("oci", "", operation, response.StatusCode, httpx.HTTPError{
+	return regfail.RegistryHTTPFailure("oci", "", operation, response.StatusCode, transport.HTTPError{
 		Provider:   "oci",
 		StatusCode: response.StatusCode,
 		Message:    http.StatusText(response.StatusCode),
 		Operation:  operation,
-		RetryAfter: httpx.ParseRetryAfterHeader(response.Header.Get("Retry-After")),
+		RetryAfter: transport.ParseRetryAfterHeader(response.Header.Get("Retry-After")),
 	})
 }

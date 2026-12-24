@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
+
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
 )
 
@@ -64,7 +66,7 @@ func seedWith(t *testing.T, flagRef string, envRef string) (dest string, err err
 		args = append(args, "--image-ref", flagRef)
 	}
 	err = runSeed(args, &bytes.Buffer{}, func(key string) string {
-		if key == imageRefEnv {
+		if key == sdkseed.ImageRefEnv {
 			return envRef
 		}
 		return ""
@@ -158,7 +160,7 @@ func TestSeedBuiltBinaryRefusesHostileRefs(t *testing.T) {
 	for _, name := range []string{"dollar group", "double quote", "hash", "two trailing lines"} {
 		ref := hostileRefs[name]
 		dest := filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
-		for _, env := range [][]string{nil, {imageRefEnv + "=" + ref}} {
+		for _, env := range [][]string{nil, {sdkseed.ImageRefEnv + "=" + ref}} {
 			args := []string{"seed", "--dest", dest}
 			if env == nil {
 				args = append(args, "--image-ref", ref)

@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing.T) {
@@ -33,7 +33,7 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 		status         int
 		retryAfter     string
 		wantRegClass   string
-		wantHTTPXClass httpx.FailureClass
+		wantHTTPXClass transport.FailureClass
 		wantTerminal   bool
 		wantRetryAfter time.Duration
 	}{
@@ -41,21 +41,21 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 			name:           "401 unauthorized",
 			status:         http.StatusUnauthorized,
 			wantRegClass:   regfail.RegistryFailureAuthDenied,
-			wantHTTPXClass: httpx.FailureAuthDenied,
+			wantHTTPXClass: transport.FailureAuthDenied,
 			wantTerminal:   true,
 		},
 		{
 			name:           "403 forbidden",
 			status:         http.StatusForbidden,
 			wantRegClass:   regfail.RegistryFailureAuthDenied,
-			wantHTTPXClass: httpx.FailureAuthDenied,
+			wantHTTPXClass: transport.FailureAuthDenied,
 			wantTerminal:   true,
 		},
 		{
 			name:           "404 not found",
 			status:         http.StatusNotFound,
 			wantRegClass:   regfail.RegistryFailureNotFound,
-			wantHTTPXClass: httpx.FailureNotFound,
+			wantHTTPXClass: transport.FailureNotFound,
 			wantTerminal:   true,
 		},
 		{
@@ -63,7 +63,7 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 			status:         http.StatusTooManyRequests,
 			retryAfter:     "45",
 			wantRegClass:   regfail.RegistryFailureRateLimited,
-			wantHTTPXClass: httpx.FailureRateLimited,
+			wantHTTPXClass: transport.FailureRateLimited,
 			wantTerminal:   false,
 			wantRetryAfter: 45 * time.Second,
 		},
@@ -71,14 +71,14 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 			name:           "500 server error",
 			status:         http.StatusInternalServerError,
 			wantRegClass:   regfail.RegistryFailureRetryable,
-			wantHTTPXClass: httpx.FailureRetryable,
+			wantHTTPXClass: transport.FailureRetryable,
 			wantTerminal:   false,
 		},
 		{
 			name:           "400 bad request terminal",
 			status:         http.StatusBadRequest,
 			wantRegClass:   regfail.RegistryFailureTerminal,
-			wantHTTPXClass: httpx.FailureTerminal,
+			wantHTTPXClass: transport.FailureTerminal,
 			wantTerminal:   true,
 		},
 	}
@@ -114,9 +114,9 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 				t.Fatalf("RegistryFailure.FailureClass() = %q, want %q", got, tc.wantRegClass)
 			}
 
-			var httpErr httpx.HTTPError
+			var httpErr transport.HTTPError
 			if !errors.As(err, &httpErr) {
-				t.Fatalf("error %T does not wrap httpx.HTTPError", err)
+				t.Fatalf("error %T does not wrap transport.HTTPError", err)
 			}
 			if httpErr.StatusCode != tc.status {
 				t.Fatalf("HTTPError.StatusCode = %d, want %d", httpErr.StatusCode, tc.status)
@@ -128,7 +128,7 @@ func TestDiscoverOrgPackagesClassifiesHTTPErrorsWithoutLeakingSecrets(t *testing
 				t.Fatalf("RetryAfterDelay() = %v, want %v", httpErr.RetryAfterDelay(), tc.wantRetryAfter)
 			}
 
-			classified := httpx.ClassifyProviderFailure("ghcr", err, httpx.StatusPolicy{}, httpx.FailureRetryable)
+			classified := transport.ClassifyProviderFailure("ghcr", err, transport.StatusPolicy{}, transport.FailureRetryable)
 			if got := classified.FailureClass(); got != string(tc.wantHTTPXClass) {
 				t.Fatalf("ClassifyProviderFailure().FailureClass() = %q, want %q", got, tc.wantHTTPXClass)
 			}
@@ -376,7 +376,7 @@ func TestDiscoverOrgPackagesDecodeAndTransportErrors(t *testing.T) {
 	t.Run("unexpected EOF during body read is retryable", func(t *testing.T) {
 		t.Parallel()
 
-		transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{},
@@ -387,7 +387,7 @@ func TestDiscoverOrgPackagesDecodeAndTransportErrors(t *testing.T) {
 		_, _, err := DiscoverOrgPackages(context.Background(), DiscoverConfig{
 			Org:         "example-org",
 			BearerToken: secretToken,
-			Client:      &http.Client{Transport: transport},
+			Client:      &http.Client{Transport: rt},
 		})
 		var regErr regfail.RegistryFailure
 		if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureRetryable {
@@ -399,13 +399,13 @@ func TestDiscoverOrgPackagesDecodeAndTransportErrors(t *testing.T) {
 	t.Run("transport failure and canceled context", func(t *testing.T) {
 		t.Parallel()
 
-		transport := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		rt := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			return nil, errors.New("dial tcp refused")
 		})
 		_, _, err := DiscoverOrgPackages(context.Background(), DiscoverConfig{
 			Org:         "example-org",
 			BearerToken: secretToken,
-			Client:      &http.Client{Transport: transport},
+			Client:      &http.Client{Transport: rt},
 		})
 		var regErr regfail.RegistryFailure
 		if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureRetryable {
@@ -435,7 +435,7 @@ func TestDiscoverOrgPackagesDecodeAndTransportErrors(t *testing.T) {
 			Org: "example-org", APIBaseURL: "https://api.github.com", BearerToken: secret, Client: client,
 		})
 		var regErr regfail.RegistryFailure
-		if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureTerminal || !errors.Is(err, httpx.ErrResponseTooLarge) {
+		if !errors.As(err, &regErr) || regErr.FailureClass() != regfail.RegistryFailureTerminal || !errors.Is(err, transport.ErrResponseTooLarge) {
 			t.Fatalf("oversized err = %v, want terminal ErrResponseTooLarge", err)
 		}
 		assertErrorDoesNotLeak(t, err, secret)

@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 func registryHTTPError(status int) error {
-	return regfail.RegistryHTTPFailure("oci", "", "get_manifest", status, httpx.HTTPError{
+	return regfail.RegistryHTTPFailure("oci", "", "get_manifest", status, transport.HTTPError{
 		Provider:   "oci",
 		StatusCode: status,
 		Operation:  "get_manifest",

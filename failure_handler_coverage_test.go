@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // TestClassifyFailureCarriesProviderOperation proves an HTTP failure without
@@ -23,9 +23,9 @@ import (
 func TestClassifyFailureCarriesProviderOperation(t *testing.T) {
 	t.Parallel()
 
-	err := httpx.HTTPError{
+	err := transport.HTTPError{
 		StatusCode: 500,
-		Cause:      httpx.HTTPError{StatusCode: 500, Operation: "GetManifest"},
+		Cause:      transport.HTTPError{StatusCode: 500, Operation: "GetManifest"},
 	}
 	got := classifyFailure(context.Background(), err)
 	if got.Class != regfail.RegistryFailureRetryable {

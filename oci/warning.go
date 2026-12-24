@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/stableid"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 	"github.com/eshu-hq/eshu-sdk/factschema"
+	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 	ociregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/ociregistry/v1"
 )
 

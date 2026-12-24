@@ -11,9 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/stableid"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/urlredact"
 	"github.com/eshu-hq/eshu-sdk/factschema"
+	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 	ociregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/ociregistry/v1"
 )
 
@@ -340,7 +341,7 @@ func sanitizeURL(raw string) string {
 		// Not hierarchical, so User can be nil with a credential in plain
 		// sight (`svc:SECRET@host/x` keeps it in Opaque). Ask net/url about
 		// the authority spelling and drop the value when it carries userinfo.
-		if carriesUserinfo(trimmed) {
+		if urlredact.CarriesUserinfo(trimmed) {
 			return ""
 		}
 		return trimmed

@@ -8,14 +8,27 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
+
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
 )
+
+// seed installs the executable and manifest through the shared SDK installer
+// and returns the hex SHA-256 of the seeded binary.
+func seed(dest, executable string, manifest []byte) (string, error) {
+	report, err := sdkseed.Install(sdkseed.Options{Dest: dest, ExecutablePath: executable, Manifest: manifest})
+	if err != nil {
+		return "", err
+	}
+	return report.BinarySHA256, nil
+}
 
 const goodImage = "ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:" +
 	"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -109,12 +122,12 @@ func TestSeedRefusesBadInput(t *testing.T) {
 	}
 }
 
-func TestManifestForStampsOnlyADigestPinnedImage(t *testing.T) {
+func TestSDKManifestForStampsOnlyADigestPinnedImage(t *testing.T) {
 	t.Parallel()
 
-	got, err := manifestFor(collector.ManifestYAML, goodImage)
+	got, err := sdkseed.ManifestFor(collector.ManifestYAML, goodImage)
 	if err != nil {
-		t.Fatalf("manifestFor() error = %v", err)
+		t.Fatalf("sdkseed.ManifestFor() error = %v", err)
 	}
 	if !bytes.Contains(got, []byte("image: "+goodImage+"\n")) {
 		t.Fatalf("stamped manifest lacks the image:\n%s", got)
@@ -125,7 +138,7 @@ func TestManifestForStampsOnlyADigestPinnedImage(t *testing.T) {
 	if len(got) <= len(collector.ManifestYAML)-200 {
 		t.Fatal("stamping must not drop manifest lines")
 	}
-	unchanged, err := manifestFor(collector.ManifestYAML, "")
+	unchanged, err := sdkseed.ManifestFor(collector.ManifestYAML, "")
 	if err != nil || !bytes.Equal(unchanged, collector.ManifestYAML) {
 		t.Fatalf("an empty --image-ref must leave the manifest untouched (err %v)", err)
 	}
@@ -134,12 +147,12 @@ func TestManifestForStampsOnlyADigestPinnedImage(t *testing.T) {
 		"ghcr.io/x@sha256:" + strings.Repeat("A", 64), "a b@sha256:" + strings.Repeat("a", 64), "@sha256:" + strings.Repeat("a", 64),
 		"a@@sha256:" + strings.Repeat("a", 64), "ghcr.io/x@sha256:" + strings.Repeat("a", 64) + " trailing",
 	} {
-		if _, err := manifestFor(collector.ManifestYAML, bad); err == nil {
-			t.Errorf("manifestFor(%q) error = nil, want rejection", bad)
+		if _, err := sdkseed.ManifestFor(collector.ManifestYAML, bad); err == nil {
+			t.Errorf("sdkseed.ManifestFor(%q) error = nil, want rejection", bad)
 		}
 	}
-	if _, err := manifestFor([]byte("spec: {}\n"), goodImage); err == nil {
-		t.Error("a manifest with no artifact image must not be stamped")
+	if _, err := sdkseed.ManifestFor([]byte("spec: {}\n"), goodImage); !errors.Is(err, sdkseed.ErrManifestImage) {
+		t.Errorf("ManifestFor(no artifact image) error = %v, want ErrManifestImage", err)
 	}
 }
 
@@ -203,17 +216,17 @@ func TestSeedFromTheBuiltBinary(t *testing.T) {
 	}
 }
 
-// TestStampImageReplacesLiterally calls the replacement directly with a value
+// TestSDKStampImageRefReplacesLiterally calls the replacement directly with a value
 // the pattern would never admit, so the literal-replacement guarantee does not
 // rest on the pattern alone: a template replacement would expand "$1" and
 // "${0}" inside the reference.
-func TestStampImageReplacesLiterally(t *testing.T) {
+func TestSDKStampImageRefReplacesLiterally(t *testing.T) {
 	t.Parallel()
 
 	ref := "reg.invalid/$1/${0}@sha256:" + strings.Repeat("b", 64)
-	got, err := stampImage(collector.ManifestYAML, ref)
+	got, err := sdkseed.StampImageRef(collector.ManifestYAML, ref)
 	if err != nil {
-		t.Fatalf("stampImage() error = %v", err)
+		t.Fatalf("sdkseed.StampImageRef() error = %v", err)
 	}
 	if !bytes.Contains(got, []byte("image: "+ref+"\n")) {
 		t.Fatalf("the reference was not written literally:\n%s", got)
@@ -230,7 +243,7 @@ func TestSeedImageRefFlagWinsOverEnvironment(t *testing.T) {
 		dest := filepath.Join(t.TempDir(), "component")
 		var out bytes.Buffer
 		err := runSeed(append([]string{"--dest", dest}, args...), &out, func(key string) string {
-			if key == imageRefEnv {
+			if key == sdkseed.ImageRefEnv {
 				return env
 			}
 			return ""

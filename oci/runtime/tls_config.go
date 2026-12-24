@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // targetHTTPTimeout bounds the per-target OCI Distribution HTTP client. It
@@ -36,8 +36,8 @@ type TLSConfig struct {
 
 // options converts the target TLS configuration into the collector SDK trust
 // options that build the underlying HTTP client.
-func (c TLSConfig) options() httpx.TLSOptions {
-	return httpx.TLSOptions{
+func (c TLSConfig) options() transport.TLSOptions {
+	return transport.TLSOptions{
 		CACertPath:         c.CACertPath,
 		InsecureSkipVerify: c.InsecureSkipVerify,
 	}
@@ -47,12 +47,12 @@ func (c TLSConfig) options() httpx.TLSOptions {
 // registry, honoring any configured custom-CA trust, and returns the resolved
 // low-cardinality TLSMode for telemetry. The zero TLSConfig yields a
 // system-roots client identical to the distribution client default.
-func (t TargetConfig) HTTPClient() (*http.Client, httpx.TLSMode, error) {
-	return httpx.HTTPClientWithTLS(targetHTTPTimeout, t.TLS.options())
+func (t TargetConfig) HTTPClient() (*http.Client, transport.TLSMode, error) {
+	return transport.HTTPClientWithTLS(targetHTTPTimeout, t.TLS.options())
 }
 
 // TLSMode reports the resolved transport trust posture for the target without
 // building a client. It is a low-cardinality value safe for spans and logs.
-func (t TargetConfig) TLSMode() httpx.TLSMode {
+func (t TargetConfig) TLSMode() transport.TLSMode {
 	return t.TLS.options().Mode()
 }

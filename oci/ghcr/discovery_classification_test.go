@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 func TestDiscoverOrgPackagesHTTPStatusClassificationAndDetails(t *testing.T) {
@@ -110,9 +110,9 @@ func TestDiscoverOrgPackagesHTTPStatusClassificationAndDetails(t *testing.T) {
 				t.Fatalf("FailureDetails() = %q, want %q", got, wantDetails)
 			}
 
-			var httpErr httpx.HTTPError
+			var httpErr transport.HTTPError
 			if !errors.As(err, &httpErr) {
-				t.Fatalf("error %T does not wrap httpx.HTTPError", err)
+				t.Fatalf("error %T does not wrap transport.HTTPError", err)
 			}
 			if httpErr.Provider != "ghcr" || httpErr.Operation != discoverOperation || httpErr.StatusCode != tc.status {
 				t.Fatalf("HTTPError = {Provider:%q Operation:%q StatusCode:%d}, want {ghcr %s %d}",
@@ -275,14 +275,14 @@ func TestDiscoverOrgPackagesTransportFailurePreservesOperationWithoutLeaks(t *te
 		secretToken = "ghs_secret_transport_canary_43"
 	)
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("dial tcp failed for %s", req.URL.String())
 	})
 	_, _, err := DiscoverOrgPackages(context.Background(), DiscoverConfig{
 		Org:         org,
 		APIBaseURL:  "https://api.github.com",
 		BearerToken: secretToken,
-		Client:      &http.Client{Transport: transport},
+		Client:      &http.Client{Transport: rt},
 	})
 	if err == nil {
 		t.Fatal("DiscoverOrgPackages() error = nil, want transport failure")
@@ -300,13 +300,13 @@ func TestDiscoverOrgPackagesTransportFailurePreservesOperationWithoutLeaks(t *te
 		t.Fatalf("FailureDetails() = %q, want %q", got, wantDetails)
 	}
 
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
-		t.Fatalf("error %T does not wrap httpx.HTTPError", err)
+		t.Fatalf("error %T does not wrap transport.HTTPError", err)
 	}
-	var inner httpx.HTTPError
+	var inner transport.HTTPError
 	if errors.As(errors.Unwrap(httpErr), &inner) {
-		t.Fatalf("HTTPError double-wrapped inner httpx.HTTPError: %+v", inner)
+		t.Fatalf("HTTPError double-wrapped inner transport.HTTPError: %+v", inner)
 	}
 	if httpErr.Provider != "ghcr" || httpErr.Operation != discoverOperation || httpErr.StatusCode != 0 {
 		t.Fatalf("HTTPError = {Provider:%q Operation:%q StatusCode:%d}, want {ghcr %s 0}",
@@ -354,13 +354,13 @@ func assertTerminalDiscoverFailure(t *testing.T, err error, wantCause error, for
 	if got := regErr.FailureDetails(); got != wantDetails {
 		t.Fatalf("FailureDetails() = %q, want %q", got, wantDetails)
 	}
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
-		t.Fatalf("error %T does not wrap httpx.HTTPError", err)
+		t.Fatalf("error %T does not wrap transport.HTTPError", err)
 	}
-	var inner httpx.HTTPError
+	var inner transport.HTTPError
 	if errors.As(errors.Unwrap(httpErr), &inner) {
-		t.Fatalf("HTTPError double-wrapped inner httpx.HTTPError: %+v", inner)
+		t.Fatalf("HTTPError double-wrapped inner transport.HTTPError: %+v", inner)
 	}
 	if httpErr.Provider != "ghcr" || httpErr.Operation != discoverOperation || httpErr.StatusCode != 0 {
 		t.Fatalf("HTTPError = {Provider:%q Operation:%q StatusCode:%d}, want {ghcr %s 0}",

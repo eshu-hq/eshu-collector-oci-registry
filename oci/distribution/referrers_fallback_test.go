@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 func TestReferrersTagSchemaReference(t *testing.T) {
@@ -89,7 +89,7 @@ func TestClientListReferrersReturnsOriginal404WhenFallbackTagMissing(t *testing.
 		t.Fatalf("NewClient() error = %v", err)
 	}
 	_, err = client.ListReferrers(context.Background(), "team/api", testDigest)
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusNotFound || httpErr.Operation != "list_referrers" {
 		t.Fatalf("ListReferrers() error = %#v, want list_referrers 404", err)
 	}

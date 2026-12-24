@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // stubRegistryClient serves canned Distribution responses without a socket.
@@ -322,7 +322,7 @@ func TestHandleRejectsSpentLeaseRetryable(t *testing.T) {
 func TestHandleMapsRegistryFailuresToRetryableOrTerminal(t *testing.T) {
 	t.Parallel()
 
-	denied := &stubRegistryClient{pingErr: regfail.RegistryHTTPFailure("oci", "", "ping", 401, httpx.HTTPError{
+	denied := &stubRegistryClient{pingErr: regfail.RegistryHTTPFailure("oci", "", "ping", 401, transport.HTTPError{
 		Provider: "oci", StatusCode: 401, Message: "Unauthorized", Operation: "ping",
 	})}
 	result, err := handlerWith(denied).Handle(context.Background(), Request{
@@ -344,7 +344,7 @@ func TestHandleMapsRegistryFailuresToRetryableOrTerminal(t *testing.T) {
 		t.Fatalf("ValidateResult(denied) error = %v", err)
 	}
 
-	unavailable := &stubRegistryClient{pingErr: regfail.RegistryHTTPFailure("oci", "", "ping", 500, httpx.HTTPError{
+	unavailable := &stubRegistryClient{pingErr: regfail.RegistryHTTPFailure("oci", "", "ping", 500, transport.HTTPError{
 		Provider: "oci", StatusCode: 500, Message: "Internal Server Error", Operation: "ping",
 	})}
 	result, err = handlerWith(unavailable).Handle(context.Background(), Request{
