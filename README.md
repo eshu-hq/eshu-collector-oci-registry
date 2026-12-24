@@ -1,7 +1,5 @@
 # eshu-collector-oci-registry
 
-Status: pre-release. Please don't rely on it in production yet.
-
 In a nutshell: this collector reads one container-image repository
 from an OCI registry and hands Eshu a checked summary of its tags and
 image files. Eshu is the core system, and a collector is a small
@@ -48,7 +46,10 @@ The host checks the result and owns claims and commits.
 | [Concepts](docs/concepts/README.md) | What it does, the facts story, identity and grants, and what it never does |
 | [Configuration](docs/reference/configuration.md) | Every setting, credentials, limits, and identity on a switch |
 | [Facts](docs/reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
-| [Guides](docs/guides/README.md) | Seed and enable, operate, troubleshoot, release |
+| [Seed and enable](docs/guides/seed-and-enable.md) | Installing the image into a component folder and getting an activation live |
+| [Operate](docs/guides/operate.md) | Day-to-day signals: what the host shows you and every failure class |
+| [Troubleshoot](docs/guides/troubleshoot.md) | When a claim keeps failing and you only have a class to go on |
+| [Release](docs/guides/release.md) | Building, testing, tagging, and verifying a published image |
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a text version |
 | [Example config](config.example.yaml) | A full activation for one repository, ready to copy |
 | [Manifest](manifest.yaml) | Component identity, fact list, and the core version range |
@@ -69,7 +70,7 @@ The host checks the result and owns claims and commits.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
 version: `github.com/eshu-hq/eshu-sdk/collector v0.2.0-rc.4` and
-`github.com/eshu-hq/eshu-sdk/factschema v0.1.0-rc.24`, on Go `1.26.12`.
+`github.com/eshu-hq/eshu-sdk/factschema v0.1.0-rc.27`, on Go `1.26.12`.
 
 ## Development
 
@@ -80,7 +81,9 @@ same as CI.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the details, including a plea
 not to weaken the parity, hostile-input, or boundary tests to land a
-change. There's no separate security policy file yet, so please
-report a suspected vulnerability or credential leak to the maintainers
-privately instead of opening a public issue. MIT, in
-[LICENSE](LICENSE).
+change. Please report a suspected vulnerability or credential leak
+privately through
+[GitHub Private Vulnerability Reporting](https://github.com/eshu-hq/eshu/security/advisories/new)
+instead of opening a public issue; see the organization
+[security policy](https://github.com/eshu-hq/.github/blob/main/SECURITY.md)
+for details. MIT, in [LICENSE](LICENSE).

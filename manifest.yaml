@@ -60,6 +60,6 @@ spec:
       sourceConfidence:
         - reported
   telemetry:
-    # Declared only: the collector emits no metric under this prefix. See the
-    # README section "Operator signals".
+    # Declared only: the collector emits no metric under this prefix. See
+    # docs/guides/operate.md.
     metricsPrefix: eshu_dp_oci_registry_collector_

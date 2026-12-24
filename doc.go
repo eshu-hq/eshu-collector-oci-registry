@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025-2026 eshu-hq
 
-// Package collector is the Eshu OCI registry collector, extracted from the
-// Eshu core repository (eshu-hq/eshu#8861).
+// Package collector is the Eshu OCI registry collector.
 //
 // It runs through the Eshu component-extension host with the process runner:
 // the host passes one bounded collector-sdk/v1alpha1 request on stdin and the
 // collector returns one result on stdout. A claim names one container-registry
 // repository scope; the collector reads tags, manifests, indexes, descriptors,
 // and referrers through bounded OCI Distribution calls, and emits the seven
-// core oci_registry.* fact kinds. It is pre-release and holds no producer
-// authority until its reviewed cutover.
+// core oci_registry.* fact kinds.
 //
 // Boundary: this package imports only the published SDK modules
 // (eshu-sdk/collector, eshu-sdk/factschema), the standard library, AWS SDK

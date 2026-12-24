@@ -258,8 +258,8 @@ func stableKeysOf(results []ScanResult) []string {
 	return keys
 }
 
-// TestScanParityCoversAllSevenKinds pins the emission half of the #8861
-// parity pack: three fixed scans cover all 7 kinds at 1.0.0 with reported
+// TestScanParityCoversAllSevenKinds pins the emission parity contract:
+// three fixed scans cover all 7 kinds at 1.0.0 with reported
 // confidence, and every fact carries its scope and generation boundary.
 func TestScanParityCoversAllSevenKinds(t *testing.T) {
 	t.Parallel()

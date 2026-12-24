@@ -30,7 +30,7 @@ type ociReferenceDigest struct {
 // the subject it attests and the referrer descriptor that attests it. It
 // covers attestation and signature truth that shares every reference digest,
 // so a newly published referrer mints a new generation instead of skipping
-// as unchanged (#8003 F1).
+// as unchanged.
 type ociReferrerIdentity struct {
 	repositoryID  string
 	subjectDigest string
@@ -42,7 +42,7 @@ type ociReferrerIdentity struct {
 // ociWarningOutcome is the stable outcome of one emitted collection warning:
 // its code, human message, and subject digest. It covers referrer-API and
 // config-blob warning truth that shares every reference digest, so a warning
-// appearing, clearing, or changing text mints a new generation (#8003 F1).
+// appearing, clearing, or changing text mints a new generation.
 type ociWarningOutcome struct {
 	repositoryID string
 	code         string
@@ -51,7 +51,7 @@ type ociWarningOutcome struct {
 }
 
 // ociFreshnessHint returns the stable content digest for one single-repository
-// scan (#8003): the sorted reference-to-digest pairs, the per-reference digest
+// scan: the sorted reference-to-digest pairs, the per-reference digest
 // provenance (so a digest-missing warning cannot masquerade as an unchanged
 // tick), the sorted referrer identities (so a new attestation cannot hide
 // behind unchanged digests), the sorted warning outcomes (so referrer-API and
@@ -166,8 +166,8 @@ func ociDiscoveryScanFreshnessHint(
 
 // ociScanFreshnessHint folds the reference digests plus the referrer and
 // warning truth the scan actually emitted, so new attestations and
-// referrer/config warning drift mint instead of skipping as unchanged
-// (#8003 F1). Call it after the truncation warning is appended so that
+// referrer/config warning drift mint instead of skipping as unchanged.
+// Call it after the truncation warning is appended so that
 // outcome is covered too.
 func ociScanFreshnessHint(references []ociReferenceDigest, facts []sdk.Fact, tagListTruncated bool) string {
 	return ociFreshnessHint(references, ociReferrerIdentities(facts), ociWarningOutcomes(facts), tagListTruncated)

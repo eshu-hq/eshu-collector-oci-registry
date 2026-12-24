@@ -21,7 +21,7 @@ guessing.
 | `org` | Optional GHCR-only GitHub organization name (`provider: ghcr`, with `repository` omitted) that enables org-wide container-package discovery (`oci-registry://ghcr.io/<org>`) |
 | `api_base_url` | Optional GHCR-only GitHub REST API base URL override for org discovery (defaults to `https://api.github.com`; requires `https://` for non-loopback hosts) |
 | `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery, `oci-registry://ghcr.io/<org>` for org-wide GHCR discovery) |
-| `tag_limit` | Most tags to read per repository in one claim |
+| `tag_limit` | Most tags to read per repository in one claim (default `20`, max `100`) |
 | `repository_limit` | Most repositories to discover in account-wide ECR or org-wide GHCR mode (default `500`, max `2000`) |
 | `assume_role` | Optional ECR-only cross-account AWS STS role config (`mode: central_assume_role`, `role_arn`, `external_id`); the IAM role account ID must match the target ECR account |
 | `visibility`, `auth_mode` | Whether the repository is public or private, and how to log in (`anonymous`, `credentialed`, or `host_minted` on `ghcr` targets) |
@@ -94,9 +94,11 @@ smaller of 2 seconds or 5% of the time left, and returns `retryable`
 with `claim_deadline_exceeded` and no facts. You get a clear result
 instead of a process stopped mid-request.
 
-Size caps live under `limits`: `max_records_per_claim`,
-`max_payload_bytes` for one fact, `max_result_bytes` for the whole
-result, and `claim_timeout_seconds`. The `camelCase` spellings the
+Size caps live under `limits`: `max_records_per_claim` (default `50000`,
+ceiling `1000000`), `max_payload_bytes` for one fact (default `1 MiB`,
+ceiling `16 MiB`), `max_result_bytes` for the whole result (default
+`3 MiB`, ceiling `256 MiB`), and `claim_timeout_seconds` (default `300`,
+ceiling `3600`). The `camelCase` spellings the
 host sends also work. Every field is optional; a missing or
 non-positive value falls back to the top-level limits, then to
 built-in defaults. A repository with many tags can pass the host's
@@ -119,20 +121,17 @@ result.
 
 ## Pins
 
-Exact versions from `go.mod`. Please don't substitute another SDK
-line. Unlike the Jira and Confluence collectors, this one really does
-build against `eshu-sdk`; that's what `go.mod` requires, and it's why
-the SDK repo shows up as a related repo in the README.
+Exact versions from `go.mod`. Please don't substitute another SDK line.
 
 | Module | Version |
 | --- | --- |
 | Go | `1.26.12` |
 | `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
-| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.24` |
-| `github.com/aws/aws-sdk-go-v2` | `v1.47.8` (ECR login, AssumeRole, and repository discovery) |
-| `github.com/aws/aws-sdk-go-v2/config` | `v1.33.17` |
-| `github.com/aws/aws-sdk-go-v2/credentials` | `v1.20.17` |
-| `github.com/aws/aws-sdk-go-v2/service/ecr` | `v1.67.5` |
-| `github.com/aws/aws-sdk-go-v2/service/sts` | `v1.51.9` |
-| `github.com/aws/smithy-go` | `v1.28.8` |
+| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.27` |
+| `github.com/aws/aws-sdk-go-v2` | `v1.51.1` (ECR login, AssumeRole, and repository discovery) |
+| `github.com/aws/aws-sdk-go-v2/config` | `v1.34.2` |
+| `github.com/aws/aws-sdk-go-v2/credentials` | `v1.22.2` |
+| `github.com/aws/aws-sdk-go-v2/service/ecr` | `v1.72.2` |
+| `github.com/aws/aws-sdk-go-v2/service/sts` | `v1.57.2` |
+| `github.com/aws/smithy-go` | `v1.31.2` |
 | `gopkg.in/yaml.v3` | `v3.0.1` |
