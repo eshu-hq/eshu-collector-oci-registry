@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // isSkippableTransientError reports whether a direct-mode scan failure skips
@@ -19,7 +19,7 @@ import (
 // retryable (408, 5xx) or rate-limited (429). Cancellation, auth denial,
 // not-found, terminal statuses, and content failures still propagate.
 func isSkippableTransientError(ctx context.Context, err error) bool {
-	if httpx.IsTransientTransportError(ctx, err) {
+	if transport.IsTransientTransportError(ctx, err) {
 		return true
 	}
 	if ctx != nil && ctx.Err() != nil {
@@ -37,7 +37,7 @@ func isSkippableTransientError(ctx context.Context, err error) bool {
 // Transport failures carry status 0, which maps to terminal, so they only
 // skip through the transport classifier.
 func retryableStatusCode(err error) (int, bool) {
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
 		return 0, false
 	}
@@ -52,10 +52,10 @@ func retryableStatusCode(err error) (int, bool) {
 // skipCauseClass names the skip cause for the warn log: the registry failure
 // class for HTTP status skips, the transport cause otherwise.
 func skipCauseClass(ctx context.Context, err error) string {
-	if status, ok := retryableStatusCode(err); ok && !httpx.IsTransientTransportError(ctx, err) {
+	if status, ok := retryableStatusCode(err); ok && !transport.IsTransientTransportError(ctx, err) {
 		return regfail.RegistryFailureClassForHTTPStatus(status)
 	}
-	return httpx.TransportFailureClass(err)
+	return transport.TransportFailureClass(err)
 }
 
 // skipTransientTransport records one transient failure for the target at
@@ -73,7 +73,7 @@ func (s *Source) skipTransientTransport(ctx context.Context, index int, target T
 	s.transportFailures[index]++
 	failures := s.transportFailures[index]
 	causeClass := skipCauseClass(ctx, err)
-	if failures >= httpx.MaxConsecutiveTransportFailures {
+	if failures >= transport.MaxConsecutiveTransportFailures {
 		return fmt.Errorf(
 			"OCI registry scan failed %d consecutive scan cycles (cause_class=%s): %w",
 			failures, causeClass, err,
@@ -91,7 +91,7 @@ func (s *Source) logTransientTransport(ctx context.Context, target TargetConfig,
 		ctx, "OCI registry scan hit a transient error; retrying next cycle",
 		slog.String("phase", "discovery"),
 		slog.String("provider", string(target.Provider)),
-		slog.String("failure_class", string(httpx.FailureRetryable)),
+		slog.String("failure_class", string(transport.FailureRetryable)),
 		slog.String("cause_class", causeClass),
 		slog.Int("consecutive_transport_failures", failures),
 	)

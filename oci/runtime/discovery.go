@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/stableid"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 )
 
 const discoveryWorkerConcurrency = 4

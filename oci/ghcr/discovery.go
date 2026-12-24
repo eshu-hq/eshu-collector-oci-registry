@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 	discoverPageSize     = 100
 	maxDiscoverPages     = 50
 	maxDiscoverRedirects = 10
-	maxDiscoverPageBytes = httpx.MaxResponseBytes
+	maxDiscoverPageBytes = (32 << 20)
 
 	githubAcceptHeader     = "application/vnd.github+json"
 	githubAPIVersionHeader = "2022-11-28"
@@ -91,7 +91,7 @@ func DiscoverOrgPackages(ctx context.Context, cfg DiscoverConfig) ([]string, boo
 	token := resolveDiscoveryToken(cfg)
 	httpClient := cfg.Client
 	if httpClient == nil {
-		httpClient = httpx.DefaultClient(httpx.DefaultTimeout)
+		httpClient = transport.DefaultHTTPClient(0)
 	}
 	httpClient = clientWithSameOriginRedirectPolicy(httpClient, baseURL, token)
 
@@ -170,7 +170,7 @@ func parseAPIBaseURL(raw string) (*url.URL, error) {
 	if trimmed == "" {
 		trimmed = DefaultAPIBaseURL
 	}
-	parsed, err := httpx.ParseBaseURL("ghcr", trimmed)
+	parsed, err := transport.ParseBaseURL("ghcr", trimmed)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func doDiscoverRequest(
 		case errors.Is(err, errTooManyRedirects):
 			return nil, terminalDiscoverFailure(errTooManyRedirects)
 		}
-		return nil, regfail.RegistryTransportFailure("ghcr", "", discoverOperation, httpx.HTTPError{
+		return nil, regfail.RegistryTransportFailure("ghcr", "", discoverOperation, transport.HTTPError{
 			Provider:  "ghcr",
 			Message:   "request failed",
 			Operation: discoverOperation,
@@ -274,20 +274,20 @@ func doDiscoverRequest(
 }
 
 func discoverStatusError(response *http.Response) error {
-	return regfail.RegistryHTTPFailure("ghcr", "", discoverOperation, response.StatusCode, httpx.HTTPError{
+	return regfail.RegistryHTTPFailure("ghcr", "", discoverOperation, response.StatusCode, transport.HTTPError{
 		Provider:        "ghcr",
 		StatusCode:      response.StatusCode,
 		Message:         http.StatusText(response.StatusCode),
 		Operation:       discoverOperation,
-		RetryAfter:      httpx.ParseRetryAfterHeader(response.Header.Get("Retry-After")),
+		RetryAfter:      transport.ParseRetryAfterHeader(response.Header.Get("Retry-After")),
 		RateLimitReason: strings.TrimSpace(response.Header.Get("RateLimit-Reason")),
 	})
 }
 
 func terminalDiscoverFailure(cause error) error {
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(cause, &httpErr) || httpErr.Operation == "" {
-		cause = httpx.HTTPError{
+		cause = transport.HTTPError{
 			Provider:  "ghcr",
 			Message:   "discovery failed",
 			Operation: discoverOperation,
@@ -316,7 +316,7 @@ func decodeOrgPackagesPage(body io.Reader) ([]string, error) {
 		return nil, classifyDecodeError(err)
 	}
 	if limited.N <= 0 {
-		return nil, classifyDecodeError(httpx.ErrResponseTooLarge)
+		return nil, classifyDecodeError(transport.ErrResponseTooLarge)
 	}
 	if decodeErr != nil {
 		return nil, classifyDecodeError(decodeErr)
@@ -335,7 +335,7 @@ func decodeOrgPackagesPage(body io.Reader) ([]string, error) {
 }
 
 func classifyDecodeError(err error) error {
-	httpErr := httpx.HTTPError{
+	httpErr := transport.HTTPError{
 		Provider:  "ghcr",
 		Message:   "decode response",
 		Operation: discoverOperation,

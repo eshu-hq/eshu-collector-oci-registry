@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -97,7 +97,7 @@ func (c *Client) tagSchemaReferrers(ctx context.Context, repository, digest stri
 	}
 	manifest, err := c.GetManifest(ctx, repository, tag)
 	if err != nil {
-		var httpErr httpx.HTTPError
+		var httpErr transport.HTTPError
 		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
 			return ReferrersResponse{}, notFound
 		}

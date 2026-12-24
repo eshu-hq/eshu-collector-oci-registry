@@ -60,8 +60,9 @@ If this replaces Eshu's built-in OCI registry collector for a
 repository, a few setup values have to match the old ones or Eshu
 treats the same repository as new data. The table is in
 [configuration](../reference/configuration.md). Stored keys and fingerprints use
-the same method as the built-in collector (tests pin
-`internal/stableid` against values from the original), so the same
+the same method as the built-in collector (the published
+`factschema/identity.StableID`, which `oci/identity_sdk_golden_test.go` pins
+against values from the original), so the same
 inputs give you the same keys. Run only one of the two collectors per
 repository.
 
@@ -79,10 +80,11 @@ another collector, and `boundary_test.go` fails the build if that
 changes. Beyond the SDK it uses the standard library, the AWS SDK for
 ECR logins and repository discovery, and YAML parsing in tests. Secrets, credential-bearing
 addresses, and unapproved labels stay out of facts, logs, and status
-messages. Four small files (`internal/stableid`, `internal/httpx`,
-`internal/regfail`, `oci/urlauthority.go`) copy core helpers a
-standalone repo can't import yet; each file says what it copies, and
-they'll be replaced when shared SDK helpers are published.
+messages. The HTTP, TLS, retry, stable-id, URL-redaction, and seed
+helpers come from the published `eshu-sdk/collector` and
+`eshu-sdk/factschema` modules. `internal/regfail` is the one small package
+that stays a local copy of a core helper, because the SDK does not publish a
+registry-failure helper yet.
 
 ## Pictures
 

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/stableid"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 )
 
 // ScopeKindContainerRegistryRepository is the scope kind of an OCI registry

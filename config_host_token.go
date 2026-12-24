@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const hostTokenOperation = "resolve_host_token" // #nosec G101 -- fixed telemetry operation identifier, not a credential
@@ -78,7 +78,7 @@ func hostTokenAuthDenied() error {
 		Class:   regfail.RegistryFailureAuthDenied,
 		Message: "registry collector failed: " + regfail.RegistryFailureAuthDenied,
 		Details: "provider=ghcr operation=" + hostTokenOperation,
-		Cause: httpx.HTTPError{
+		Cause: transport.HTTPError{
 			Provider:  "ghcr",
 			Message:   "host-minted token unavailable or scope mismatch",
 			Operation: hostTokenOperation,

@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // tlsRegistryServer starts an httptest TLS server that speaks the minimum OCI
@@ -187,11 +187,11 @@ func TestTargetTLSModeResolution(t *testing.T) {
 	tests := []struct {
 		name   string
 		target TargetConfig
-		want   httpx.TLSMode
+		want   transport.TLSMode
 	}{
-		{name: "default", target: TargetConfig{}, want: httpx.TLSModeSystem},
-		{name: "custom ca", target: TargetConfig{TLS: TLSConfig{CACertPath: "/tmp/ca.pem"}}, want: httpx.TLSModeCustomCA},
-		{name: "insecure", target: TargetConfig{TLS: TLSConfig{InsecureSkipVerify: true}}, want: httpx.TLSModeInsecureSkipVerify},
+		{name: "default", target: TargetConfig{}, want: transport.TLSModeSystem},
+		{name: "custom ca", target: TargetConfig{TLS: TLSConfig{CACertPath: "/tmp/ca.pem"}}, want: transport.TLSModeCustomCA},
+		{name: "insecure", target: TargetConfig{TLS: TLSConfig{InsecureSkipVerify: true}}, want: transport.TLSModeInsecureSkipVerify},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

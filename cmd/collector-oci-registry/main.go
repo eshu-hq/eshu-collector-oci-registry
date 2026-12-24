@@ -19,6 +19,8 @@ import (
 	"os"
 	"time"
 
+	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
+
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
 )
 
@@ -43,6 +45,20 @@ func run(
 		return runSeed(args[1:], stdout, getenv)
 	}
 	return runClaim(ctx, args, stdin, stdout, stderr, getenv, time.Now)
+}
+
+// runSeed implements `collector seed --dest DIR [--image-ref REF@sha256:DIGEST]`
+// through the shared SDK seed command: it writes this binary (mode 0755) and
+// the embedded manifest (mode 0644) into DIR atomically and idempotently, and
+// stamps --image-ref, or COLLECTOR_IMAGE_REF when the flag is absent, into the
+// manifest's artifact entry. An invalid reference fails before any file is
+// written and the error never echoes it.
+func runSeed(args []string, stdout io.Writer, getenv func(string) string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return errors.New("seed: resolve own executable")
+	}
+	return sdkseed.Run(args, stdout, getenv, executable, collector.ManifestYAML)
 }
 
 func runClaim(

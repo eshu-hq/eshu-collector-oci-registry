@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
@@ -399,7 +399,7 @@ func isValidGHCRPathSegment(segment string) bool {
 }
 
 func validateGHCRAPIBaseURL(raw string) error {
-	parsed, err := httpx.ParseBaseURL("ghcr", raw)
+	parsed, err := transport.ParseBaseURL("ghcr", raw)
 	if err != nil {
 		return err
 	}

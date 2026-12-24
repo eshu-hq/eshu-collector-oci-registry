@@ -7,9 +7,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // TestHandleMarksUnreadableTagManifestPartial proves a tag whose manifest
@@ -20,7 +20,7 @@ func TestHandleMarksUnreadableTagManifestPartial(t *testing.T) {
 	t.Parallel()
 
 	client := fullHandlerClient(t)
-	client.manifestErr = regfail.RegistryHTTPFailure("oci", "", "get_manifest", 404, httpx.HTTPError{Provider: "oci", StatusCode: 404, Operation: "get_manifest"})
+	client.manifestErr = regfail.RegistryHTTPFailure("oci", "", "get_manifest", 404, transport.HTTPError{Provider: "oci", StatusCode: 404, Operation: "get_manifest"})
 	result, err := handlerWith(client).Handle(context.Background(), Request{
 		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
 		Claim:           handlerClaim(),

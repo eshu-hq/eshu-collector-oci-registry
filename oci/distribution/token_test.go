@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 func TestFetchBearerTokenUsesScopeAndCredentials(t *testing.T) {
@@ -99,7 +99,7 @@ func TestFetchBearerTokenStatusFailureWrapsSDKHTTPErrorWithoutLeakingRealm(t *te
 	if got := failureClass(err); got != "registry_auth_denied" {
 		t.Fatalf("FailureClass() = %q, want registry_auth_denied", got)
 	}
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("FetchBearerToken() error = %T %[1]v, want SDK HTTPError cause", err)
 	}
@@ -131,7 +131,7 @@ func TestFetchBearerTokenTransportFailureWrapsSDKHTTPErrorWithoutLeakingRealm(t 
 	if got := failureClass(err); got != "registry_retryable_failure" {
 		t.Fatalf("FailureClass() = %q, want registry_retryable_failure", got)
 	}
-	var httpErr httpx.HTTPError
+	var httpErr transport.HTTPError
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("FetchBearerToken() error = %T %[1]v, want SDK HTTPError cause", err)
 	}

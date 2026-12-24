@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // connectionReset builds the error net/http returns when the registry drops
@@ -47,7 +47,7 @@ func connectionRefused() error {
 // the HTTP error carrying the status code.
 func retryableStatus(t *testing.T, status int) error {
 	t.Helper()
-	return regfail.RegistryHTTPFailure("oci", "", "ping", status, httpx.HTTPError{
+	return regfail.RegistryHTTPFailure("oci", "", "ping", status, transport.HTTPError{
 		Provider:   "oci",
 		StatusCode: status,
 		Message:    http.StatusText(status),
@@ -114,7 +114,7 @@ func TestSourceNextEscalatesPersistentTransportFailureToFatal(t *testing.T) {
 	})
 	source.Config.Targets = source.Config.Targets[:1]
 
-	limit := httpx.MaxConsecutiveTransportFailures
+	limit := transport.MaxConsecutiveTransportFailures
 	for attempt := 1; attempt < limit; attempt++ {
 		if _, ok, err := source.Next(context.Background()); err != nil || ok {
 			t.Fatalf("attempt %d: Next() = ok %v err %v, want a skipped idle poll below the ceiling", attempt, ok, err)
@@ -141,7 +141,7 @@ func TestSourceNextResetsTransportFailureCountAfterSuccess(t *testing.T) {
 		return client, nil
 	})
 
-	limit := httpx.MaxConsecutiveTransportFailures
+	limit := transport.MaxConsecutiveTransportFailures
 	for attempt := 1; attempt < limit; attempt++ {
 		if _, _, err := source.Next(context.Background()); err != nil {
 			t.Fatalf("attempt %d: Next() error = %v", attempt, err)
@@ -271,7 +271,7 @@ func TestSourceNextEscalatesPersistentRetryableStatusToFatal(t *testing.T) {
 	})
 	source.Config.Targets = source.Config.Targets[:1]
 
-	limit := httpx.MaxConsecutiveTransportFailures
+	limit := transport.MaxConsecutiveTransportFailures
 	for attempt := 1; attempt < limit; attempt++ {
 		if _, ok, err := source.Next(context.Background()); err != nil || ok {
 			t.Fatalf("attempt %d: Next() = ok %v err %v, want a skipped idle poll below the ceiling", attempt, ok, err)

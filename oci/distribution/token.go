@@ -11,8 +11,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/httpx"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 // maxTokenResponseBytes bounds a token service response. Distribution tokens
@@ -68,11 +68,11 @@ func FetchBearerToken(ctx context.Context, config TokenConfig) (string, error) {
 
 	client := config.Client
 	if client == nil {
-		client = httpx.DefaultClient(defaultHTTPTimeout)
+		client = transport.DefaultHTTPClient(defaultHTTPTimeout)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", regfail.RegistryTransportFailure("oci", "", "fetch_token", httpx.HTTPError{
+		return "", regfail.RegistryTransportFailure("oci", "", "fetch_token", transport.HTTPError{
 			Provider:  "oci",
 			Message:   "request failed",
 			Operation: "fetch_token",

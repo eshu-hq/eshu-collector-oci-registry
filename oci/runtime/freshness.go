@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/stableid"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 )
 
 // ociReferenceDigest is one scanned reference and the manifest digest the
