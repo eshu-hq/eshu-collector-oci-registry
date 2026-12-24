@@ -215,7 +215,7 @@ func TestHandleServesAClaimComplete(t *testing.T) {
 	}
 }
 
-// TestHandleMarksDegradedCoveragePartial proves the SHIM_MAP partial mapping:
+// TestHandleMarksDegradedCoveragePartial proves the partial result mapping:
 // an unsupported Referrers API still commits its warning fact, but the result
 // is partial with a warning status.
 func TestHandleMarksDegradedCoveragePartial(t *testing.T) {

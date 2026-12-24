@@ -7,8 +7,8 @@
 // COPIED CODE: this is a byte-for-byte copy of the unexported-to-this-module
 // Eshu core function facts.StableID (go/internal/facts/encode/stable.go in
 // eshu-hq/eshu). Stable keys must match the in-tree collector exactly so a
-// cutover does not re-key evidence. Replace this package with the published
-// eshu-sdk helper when eshu-hq/eshu#8851 lands. Until then,
+// cutover does not re-key evidence. Replace this package with a published
+// eshu-sdk helper when available. Until then,
 // stableid_golden_test.go pins the output against values produced by the
 // in-tree function.
 package stableid

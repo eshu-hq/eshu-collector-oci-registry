@@ -1,7 +1,5 @@
 # Getting started
 
-Status: pre-release. Please don't rely on this in production yet.
-
 The honest first thing to know: you don't run this collector as a
 daemon. Eshu's host starts it for one claim (one job) at a time, sends
 one bounded request on stdin, and reads one result from stdout. So

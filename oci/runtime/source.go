@@ -160,7 +160,7 @@ func (s *Source) scanTarget(ctx context.Context, config Config, target TargetCon
 		facts = append(facts, warning)
 	}
 	// Digests exist only after buildFacts fetches manifests, so the
-	// content hint is attached post-scan (#8003).
+	// content hint is attached post-scan.
 	generation.FreshnessHint = ociScanFreshnessHint(refDigests, facts, tagListTruncated)
 	if s.Logger != nil {
 		s.Logger.InfoContext(

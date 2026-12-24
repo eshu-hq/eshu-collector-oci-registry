@@ -12,8 +12,8 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
-// TestHandlerZeroValueReadsProcessEnv proves eshu-hq/eshu#9040: the documented
-// zero value must resolve username_env/password_env from the process
+// TestHandlerZeroValueReadsProcessEnv proves that the documented
+// zero value resolves username_env/password_env from the process
 // environment instead of silently dropping them to blank.
 func TestHandlerZeroValueReadsProcessEnv(t *testing.T) {
 	t.Setenv("ESHU_OCI_TEST_USER_9040", "zero-value-user-9040")
@@ -56,8 +56,8 @@ func TestHandlerZeroValueReadsProcessEnv(t *testing.T) {
 	}
 }
 
-// TestResolveTargetNilGetenvReadsProcessEnv proves the resolveTarget half of
-// eshu-hq/eshu#9040: a nil getenv must fall back to the process environment
+// TestResolveTargetNilGetenvReadsProcessEnv proves that a nil getenv in
+// resolveTarget falls back to the process environment
 // instead of resolving every credential reference to blank.
 func TestResolveTargetNilGetenvReadsProcessEnv(t *testing.T) {
 	t.Setenv("ESHU_OCI_TEST_USER_9040", "resolve-target-user-9040")

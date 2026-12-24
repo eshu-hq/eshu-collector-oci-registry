@@ -10,8 +10,7 @@
 // in-process retry loop is omitted because the extension host owns retries by
 // releasing and reclaiming the claim. tls.go and transport.go are copies of
 // the trust and transport-classifier helpers from the same core package.
-// Replace this package with the published eshu-sdk helpers when
-// eshu-hq/eshu#8851 lands.
+// Replace this package with published eshu-sdk helpers when available.
 //
 // One deliberate hardening differs from the in-tree helper: response bodies
 // are read through a size cap (MaxResponseBytes), so a hostile or

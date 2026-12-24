@@ -35,7 +35,7 @@ var digestPattern = regexp.MustCompile(`@sha256:[A-Fa-f0-9]{64}$`)
 // permanently. manifest.yaml is go:embed'ed into the binary, so a digest
 // written into it would belong to an older build than the image that embeds
 // it. The deployed digest is stamped at deploy time by `collector seed
-// --image-ref` instead (README, "Image and seeding").
+// --image-ref` instead (see docs/guides/seed-and-enable.md).
 const placeholderDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 // isPlaceholderImage reports whether image names the placeholder digest.
