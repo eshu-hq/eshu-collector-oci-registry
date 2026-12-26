@@ -6,7 +6,10 @@ image files. Eshu is the core system, and a collector is a small
 helper that reads one outside system and turns what it finds into
 facts (small, typed records). OCI is the open standard most container
 registries speak, so Docker Hub, GHCR, ECR, and friends all work the
-same basic way here. This collector only reads. It never pushes,
+same basic way here. In Eshu's context graph and supply-chain pipeline,
+these facts link container image digests, tags, referrers, and OCI
+provenance annotations back to source repositories and forward to
+running workloads. This collector only reads. It never pushes,
 deletes, or changes an image.
 
 ```mermaid
@@ -37,6 +40,27 @@ reads one result from stdout: `collector --sdk-stdio`.
 The collector gets no database, graph, queue, or lease handle.
 The host checks the result and owns claims and commits.
 
+## Required permissions and least-privilege token scopes
+
+Every registry request this collector sends is an HTTP `GET` (`/v2/`,
+tag lists, manifests and indexes, config blobs, referrers, and
+pull-scoped token exchange). It needs read-only pull and manifest
+permissions and zero push, tag-write, or delete permissions. Public
+repositories can run with `auth_mode: anonymous` and no credentials.
+
+| Registry (`provider`) | Least-privilege permissions / token scopes | Credential wiring |
+| --- | --- | --- |
+| GitHub Container Registry (`ghcr`) | Single repo: `read:packages` (PAT) or GitHub App `packages: read` on the target repo; exchanges at `ghcr.io/token` for `repository:<owner>/<image>:pull`. Org discovery (`org` set): classic PAT with `read:packages` for `GET /orgs/{org}/packages?package_type=container` (GitHub's Packages API can reject App installation tokens with HTTP `400`). No `write:packages` or `delete:packages`. | `auth_mode: host_minted` (single repo) or `bearer_token_env` |
+| Amazon ECR (`ecr`) | `ecr:GetAuthorizationToken` plus read-only pull on target repositories (`ecr:BatchCheckLayerAvailability`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchGetImage`, `ecr:ListImages`, or `AmazonEC2ContainerRegistryReadOnly`). Add `ecr:DescribeRepositories` only for account-wide discovery (when `repository` is omitted) and `sts:AssumeRole` only when `assume_role.mode: central_assume_role` is configured. No push or delete actions. | Worker AWS credential chain (or `assume_role`) |
+| Azure Container Registry (`azure_container_registry`) | `AcrPull` role, or a repository-scoped token with `content/read` and `metadata/read`. No `AcrPush`, `AcrDelete`, or admin access. | `username_env` / `password_env` or `bearer_token_env` |
+| Google Artifact Registry (`google_artifact_registry`) | `roles/artifactregistry.reader` (read-only pull and manifest/tag reads). No writer or admin roles. | `username_env` / `password_env` or `bearer_token_env` |
+| Docker Hub (`dockerhub`) | Read-only Personal Access Token (or `auth_mode: anonymous` for public repositories); exchanges at `auth.docker.io/token` for `repository:<repo>:pull`. No Read & Write or Delete scopes. | `username_env` / `password_env` |
+| Harbor (`harbor`) and JFrog Artifactory (`jfrog`) | Read-only pull access on the configured project or Docker repository key. No push or delete permissions. | `username_env` / `password_env` or `bearer_token_env` |
+
+Secrets never go in config files, facts, logs, or errors. See
+[Logins and credentials](docs/reference/configuration.md#logins-and-credentials)
+for exact environment-variable rules and token-realm boundaries.
+
 ## Documentation
 
 | Page | What's in it |
@@ -60,17 +84,20 @@ The host checks the result and owns claims and commits.
 
 - [Eshu core](https://github.com/eshu-hq/eshu) is the host that runs
   this collector.
+- [Eshu documentation](https://github.com/eshu-hq/eshu/blob/main/docs/public/index.md)
+  is the central docs index, including
+  [Supply-Chain Traceability](https://github.com/eshu-hq/eshu/blob/main/docs/public/supply-chain-traceability.md),
+  [Collector and Reducer Readiness](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/collector-reducer-readiness.md),
+  and the [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md).
 - [eshu-sdk](https://github.com/eshu-hq/eshu-sdk) holds the SDK modules
   pinned in `go.mod` for this repo.
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples. It isn't a build dependency, and
   nothing in this tree references it outside this list.
-- [Collector and Reducer Readiness](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/collector-reducer-readiness.md) and the 31-repo
-  [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md) in Eshu core.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
-version: `github.com/eshu-hq/eshu-sdk/collector v0.2.0-rc.4` and
-`github.com/eshu-hq/eshu-sdk/factschema v0.1.0-rc.27`, on Go `1.26.12`.
+version: `github.com/eshu-hq/eshu-sdk/collector v0.2.0` and
+`github.com/eshu-hq/eshu-sdk/factschema v0.1.0`, on Go `1.26.12`.
 
 ## Development
 
