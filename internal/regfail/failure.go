@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025-2026 eshu-hq
 
-// COPIED CODE: this file is a copy of the registry failure helpers in
-// go/internal/collector/failure.go (eshu-hq/eshu), which is not importable
-// from a standalone collector. Failure classes must match core exactly so
-// host status surfaces stay consistent. Replace this package with a published
-// eshu-sdk helper when one exists.
 package regfail
 
 import (

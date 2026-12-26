@@ -126,8 +126,8 @@ Exact versions from `go.mod`. Please don't substitute another SDK line.
 | Module | Version |
 | --- | --- |
 | Go | `1.26.12` |
-| `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0` |
-| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0` |
+| `github.com/eshu-hq/eshu-sdk/collector` | `v0.3.0` |
+| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.2.0` |
 | `github.com/aws/aws-sdk-go-v2` | `v1.51.1` (ECR login, AssumeRole, and repository discovery) |
 | `github.com/aws/aws-sdk-go-v2/config` | `v1.34.2` |
 | `github.com/aws/aws-sdk-go-v2/credentials` | `v1.22.2` |
