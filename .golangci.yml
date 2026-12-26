@@ -1,8 +1,8 @@
 # Shared org golangci-lint config for collector repos + SDK modules.
-# Pinned to golangci-lint v2.12.2 (same binary Eshu uses).
+# Pinned to golangci-lint v2.13.0 (same binary Eshu uses).
 # Org lint set only: govet, staticcheck (which subsumes gosimple in v2),
 # ineffassign, unused, errcheck; formatter gofumpt. No baselines,
-# no new-from-rev.
+# no new-from-rev, no exclusions.
 #
 # max-issues-per-linter: 0 and max-same-issues: 0 disable result
 # truncation: the defaults (50/3) hide findings behind the first few, so a
@@ -17,12 +17,6 @@ linters:
     - ineffassign
     - unused
     - errcheck
-
-  exclusions:
-    presets:
-      - std-error-handling
-      - common-false-positives
-    rules: []
 
 formatters:
   enable:

@@ -96,8 +96,8 @@ for exact environment-variable rules and token-realm boundaries.
   nothing in this tree references it outside this list.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
-version: `github.com/eshu-hq/eshu-sdk/collector v0.2.0` and
-`github.com/eshu-hq/eshu-sdk/factschema v0.1.0`, on Go `1.26.12`.
+version: `github.com/eshu-hq/eshu-sdk/collector v0.3.0` and
+`github.com/eshu-hq/eshu-sdk/factschema v0.2.0`, on Go `1.26.12`.
 
 ## Development
 

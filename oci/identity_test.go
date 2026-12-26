@@ -54,6 +54,20 @@ func TestNormalizeRepositoryIdentityLowercasesBareRegistryHost(t *testing.T) {
 	}
 }
 
+func TestNormalizeRegistryFoldsASCIIOnly(t *testing.T) {
+	t.Parallel()
+
+	// Delegated to factschema packageidentity.NormalizeRegistry: only ASCII
+	// A-Z folds, so a non-ASCII host keeps its case and keys stay stable
+	// across Unicode-aware and Unicode-blind lowercasers.
+	if got := NormalizeRegistry("MÜNCHEN.example"); got != "mÜnchen.example" {
+		t.Fatalf("NormalizeRegistry(MÜNCHEN.example) = %q, want %q", got, "mÜnchen.example")
+	}
+	if got := NormalizeRegistry("HTTPS://REGISTRY.EXAMPLE:5000/Prefix"); got != "registry.example:5000/Prefix" {
+		t.Fatalf("NormalizeRegistry(scheme host) = %q, want %q", got, "registry.example:5000/Prefix")
+	}
+}
+
 func TestNormalizeRepositoryIdentityRejectsBlankRequiredFields(t *testing.T) {
 	t.Parallel()
 

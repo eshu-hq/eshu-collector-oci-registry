@@ -5,9 +5,10 @@ package oci
 
 import (
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/eshu-hq/eshu-sdk/factschema/packageidentity"
 )
 
 var digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -61,26 +62,12 @@ func NormalizeDescriptorIdentity(identity DescriptorIdentity) (NormalizedDescrip
 }
 
 // NormalizeRegistry strips URL scheme, userinfo, and trailing slashes from a
-// registry host/prefix while lowercasing the host segment.
+// registry host/prefix while lowercasing the host segment. It delegates to
+// the shared factschema implementation so every collector keys registries
+// the same way; the shared form folds ASCII A-Z only, leaving non-ASCII
+// host bytes untouched.
 func NormalizeRegistry(raw string) string {
-	trimmed := strings.Trim(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return ""
-	}
-	parsed, err := url.Parse(trimmed)
-	if err == nil && parsed.Host != "" {
-		host := strings.ToLower(parsed.Host)
-		path := strings.Trim(parsed.EscapedPath(), "/")
-		if path == "" {
-			return host
-		}
-		return host + "/" + path
-	}
-	host, path, ok := strings.Cut(trimmed, "/")
-	if !ok {
-		return strings.ToLower(host)
-	}
-	return strings.ToLower(host) + "/" + strings.Trim(path, "/")
+	return packageidentity.NormalizeRegistry(raw)
 }
 
 func normalizeDigest(raw string) (string, error) {

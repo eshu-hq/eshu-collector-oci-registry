@@ -233,6 +233,9 @@ func runInputProblems(with map[string]any) []string {
 	if got := get("gosec-version"); got != "v2.30.0" {
 		problems = append(problems, "gosec-version = "+got+", want the triaged v2.30.0")
 	}
+	if got := get("golangci-lint-version"); got != "v2.13.0" {
+		problems = append(problems, "golangci-lint-version = "+got+", want the pinned v2.13.0")
+	}
 	if cmd := get("boundary-command"); !strings.Contains(cmd, "TestImportBoundaryRejectsCoreAndCrossCollectorImports") {
 		problems = append(problems, "boundary-command runs no import-boundary gate")
 	}
