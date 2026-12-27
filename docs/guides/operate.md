@@ -14,12 +14,15 @@ retry), but the worker doesn't record or honour them yet, so no
 dashboard shows them. It also writes a JSON line per claim to stderr
 with the outcome, scope, failure class, bounded `detail` (when a
 fixed-vocabulary hint applies), operation, HTTP status, and fact
-count, and no addresses, bodies, or secrets. A claim that reaches the
-scope-cursor decision adds one `scope_cursor` line carrying only a
-closed decision token (`miss`, `unchanged`, `advanced`, `held`,
-`backstop_forced`, or `ignored_invalid`). The host keeps only the
-byte count and drops the text, so that line helps only in a local run
-(`collector --sdk-stdio < request.json`) or in tests. This collector
+count, and no addresses, bodies, or secrets. A committed claim (`complete`, `partial`, or `unchanged`) reaches the
+scope-cursor decision and adds one `scope_cursor` line carrying only a
+closed decision token (`miss`, `unchanged`, `advanced`, or
+`backstop_forced`, with an optional closed `reason` such as
+`guard_mismatch` or `unconfirmed`). An unusable injected cursor logs
+`ignored_invalid` before target resolution; a `retryable` or `terminal`
+claim with a valid or absent cursor emits no `scope_cursor` line. The
+host keeps only the byte count and drops the text, so that line helps
+only in a local run (`collector --sdk-stdio < request.json`) or in tests. This collector
 emits no metrics or spans of its own; the manifest declares
 `eshu_dp_oci_registry_collector_`, but nothing emits under it yet.
 

@@ -66,12 +66,18 @@ facts instead of sending the whole repository again. A changed tag, a
 new or removed referrer, an edited setup value, or a day passing sends
 the full set again.
 
-A `partial` run, or a `complete` run that carries any warning, such as
-a truncated tag list, tells the host to hold the cursor: it neither
-advances nor confirms. A `retryable` or `terminal` run sends no cursor.
-The collector does not send HTTP `If-None-Match`; the registry calls it
-makes carry no conditional-request support, so the saving is emission and
-commit cost, not registry reads.
+A `partial` run, or a `complete` run that carries any warning (such as
+a truncated tag list or an unavailable config blob) or lacks a
+freshness hint, keeps every fact and advances the cursor to the
+unconfirmed sentinel `oci-registry-unconfirmed` (`hold: false`, with no
+metadata). Overwriting any prior clean digest prevents a later recovery
+run from matching the stale digest as `unchanged` and stranding the
+graph on the degraded generation; a stored sentinel never matches a
+subsequent run as `unchanged`, so the next clean run emits in full and
+restores a confirmed digest. A `retryable` or `terminal` run sends no
+cursor. The collector does not send HTTP `If-None-Match`; the registry
+calls it makes carry no conditional-request support, so the saving is
+emission and commit cost, not registry reads.
 
 ## Keeping your identity on a switch, and grants
 

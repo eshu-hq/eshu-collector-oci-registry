@@ -58,11 +58,14 @@ type Handler struct {
 	// falls back to NewClient if it implements RepositoryDiscoverer.
 	Discoverer runtime.RepositoryDiscoverer
 	// Log receives bounded JSON diagnostic lines per claim: the claim outcome
-	// line, plus one scope_cursor decision line for a claim that reaches a
-	// cursor decision and one more when an injected host cursor was unusable;
-	// nil discards them. The binary points it at stderr, which the extension
-	// host's process runner does not surface (it keeps only a byte count), so
-	// the lines help a local run and a test, not an operator in production.
+	// line, plus one scope_cursor decision line for a committed claim
+	// (complete, partial, or unchanged) that reaches a cursor decision and
+	// one ignored_invalid line when an injected host cursor was unusable;
+	// retryable and terminal claims with a valid or absent cursor emit no
+	// scope_cursor line. Nil discards them. The binary points it at stderr,
+	// which the extension host's process runner does not surface (it keeps
+	// only a byte count), so the lines help a local run and a test, not an
+	// operator in production.
 	Log io.Writer
 	// Limits bounds one claim's emission; the zero value selects defaults.
 	Limits ResourceUse
@@ -97,13 +100,15 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 }
 
 // HandleWithCursor is Handle plus the host scope cursor decision (Class B
-// index digest). The returned update is nil unless the claim finished
-// complete or partial: nil means "send no cursor field", a hold update
-// means "keep the stored cursor", and any other update advances or confirms
-// it. A clean complete claim whose freshness hint equals a fresh,
-// guard-matching host cursor comes back as an unchanged result with no facts.
-// Retryable and terminal results never carry an update. A bad injected
-// cursor is a safe miss, never an error.
+// index digest). The returned update is nil on retryable and terminal results
+// ("send no cursor field"). On a committed partial or degraded complete result
+// it emits an unconfirmed sentinel advance
+// (cursor_value="oci-registry-unconfirmed", hold=false, no metadata) so any
+// prior clean digest is overwritten instead of held. On a clean complete claim
+// whose freshness hint equals a fresh, guard-matching host cursor, it returns
+// an unchanged result with no facts and preserves the cursor; otherwise it
+// emits in full and advances the cursor to the hint. A bad injected cursor is
+// a safe miss, never an error.
 func (h Handler) HandleWithCursor(ctx context.Context, request Request) (sdk.Result, *scopecursor.Update, error) {
 	started := h.now()
 	claim := request.Claim

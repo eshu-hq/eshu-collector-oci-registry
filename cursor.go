@@ -38,6 +38,15 @@ const (
 	// emitted fact shape changes, so every stored cursor misses and forces a
 	// full emit.
 	cursorDigestVersion = "oci-registry-cursor-v1"
+	// cursorUnconfirmedSentinel is emitted as cursor_value (with hold=false
+	// and all other cursor fields empty) on every committed partial or
+	// degraded complete result. Core Eshu overwrites
+	// ingestion_scopes.active_generation_id on those commits, so emitting
+	// hold=true would leave collector_scope_cursors pinned to a prior clean
+	// digest and let a later recovery claim short-circuit to unchanged,
+	// stranding the graph on the degraded generation. Writing this sentinel
+	// overwrites any stored clean digest so the next clean claim emits in full.
+	cursorUnconfirmedSentinel = "oci-registry-unconfirmed"
 	// cursorBackstopMaxAge forces a full emit once the last full emission
 	// recorded in full_at is at least this old, whatever the digest says.
 	cursorBackstopMaxAge = 24 * time.Hour
@@ -152,12 +161,19 @@ func withoutUserinfo(raw string) string {
 
 // applyHostCursor decides the cursor for one completed collection and, when a
 // valid matching cursor confirms a clean complete result, replaces the result
-// with an unchanged outcome. It writes one cursor_decision line per decided
-// claim to log; a malformed injection is logged earlier, by the caller.
+// with an unchanged outcome. It writes one scope_cursor decision line per
+// decided claim to log; a malformed injection is logged earlier, by the
+// caller.
 //
-//   - retryable and terminal results never carry a cursor.
-//   - partial or degraded complete results keep every fact and emit an
-//     explicit hold, so a degraded scan never confirms or advances.
+//   - retryable and terminal results never carry a cursor and emit no
+//     scope_cursor decision line here.
+//   - partial or degraded complete results (and results with an empty hint)
+//     keep every fact, never copy a stale clean hint into
+//     generation.freshness_hint, and emit an explicit unconfirmed sentinel
+//     advance (cursor_value="oci-registry-unconfirmed", hold=false, empty
+//     metadata) so any prior clean digest is overwritten instead of held.
+//   - a stored unconfirmed sentinel never matches a subsequent claim as
+//     unchanged (clean or degraded).
 //   - a clean complete result whose hint equals a guard-matching cursor
 //     younger than the backstop becomes unchanged with the cursor preserved.
 //   - any other clean complete result emits in full and advances the cursor
@@ -167,14 +183,20 @@ func applyHostCursor(result sdk.Result, cursor hostCursor, configFingerprint str
 		return result, nil
 	}
 	hint := result.Generation.FreshnessHint
-	if degradedResult(result) || hint == "" {
-		scopecursor.LogDecision(log, scopecursor.DecisionHeld, "")
-		return result, scopecursor.Hold()
+	if degradedResult(result) || hint == "" || hint == cursorUnconfirmedSentinel {
+		if (cursor.found && result.Generation.FreshnessHint == cursor.state.CursorValue) ||
+			result.Generation.FreshnessHint == cursorUnconfirmedSentinel {
+			result.Generation.FreshnessHint = ""
+		}
+		scopecursor.LogDecision(log, scopecursor.DecisionAdvanced, "unconfirmed")
+		return result, &scopecursor.Update{CursorValue: cursorUnconfirmedSentinel}
 	}
 	decision, reason := scopecursor.DecisionAdvanced, ""
 	switch {
 	case !cursor.found:
 		decision = scopecursor.DecisionMiss
+	case cursor.state.CursorValue == cursorUnconfirmedSentinel:
+		decision, reason = scopecursor.DecisionMiss, "unconfirmed"
 	case !scopecursor.GuardMatch(cursor.state, configFingerprint, cursorDigestVersion):
 		decision, reason = scopecursor.DecisionMiss, "guard_mismatch"
 	case scopecursor.BackstopDue(cursor.state, now, cursorBackstopMaxAge):

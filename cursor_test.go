@@ -234,10 +234,11 @@ func TestBackstopAgeCapForcesFullEmit(t *testing.T) {
 	requireDecisions(t, run.log, "backstop_forced")
 }
 
-// TestPartialAndDegradedHoldTheCursor proves a partial result and every
-// degraded complete shape emit an explicit hold instead of advancing or
-// confirming the cursor: no cursor value, no metadata, full facts kept.
-func TestPartialAndDegradedHoldTheCursor(t *testing.T) {
+// TestPartialAndDegradedEmitUnconfirmedSentinel proves a partial result and
+// every degraded complete shape emit an explicit unconfirmed sentinel advance
+// (hold=false, no metadata) instead of holding or confirming a prior clean
+// digest, keep every fact, and never copy a stale clean freshness hint.
+func TestPartialAndDegradedEmitUnconfirmedSentinel(t *testing.T) {
 	t.Parallel()
 
 	healthy := newCursorClient()
@@ -248,37 +249,42 @@ func TestPartialAndDegradedHoldTheCursor(t *testing.T) {
 	noReferrersAPI.referrersErr = errors.New("referrers API not supported by this registry")
 	truncatedTags := newCursorClient()
 	truncatedTags.incomplete = true
+	degradedComplete := newCursorClient()
+	degradedComplete.blobErr = errors.New("config blob unavailable")
 
 	tests := []struct {
-		name   string
-		client *cursorClient
-		config map[string]any
+		name      string
+		client    *cursorClient
+		config    map[string]any
+		wantState sdk.ResultState
 	}{
-		{"partial unsupported referrers, no cursor", noReferrersAPI, handlerTargetConfig()},
-		{"partial unsupported referrers, stored cursor", noReferrersAPI, configWithCursor(first.update)},
-		{"complete with tag list truncation, no cursor", truncatedTags, handlerTargetConfig()},
-		{"complete with tag list truncation, stored cursor", truncatedTags, configWithCursor(first.update)},
+		{"partial unsupported referrers, no cursor", noReferrersAPI, handlerTargetConfig(), sdk.ResultPartial},
+		{"partial unsupported referrers, stored cursor", noReferrersAPI, configWithCursor(first.update), sdk.ResultPartial},
+		{"partial tag list truncation, no cursor", truncatedTags, handlerTargetConfig(), sdk.ResultPartial},
+		{"partial tag list truncation, stored cursor", truncatedTags, configWithCursor(first.update), sdk.ResultPartial},
+		{"degraded complete config blob warning, no cursor", degradedComplete, handlerTargetConfig(), sdk.ResultComplete},
+		{"degraded complete config blob warning, stored cursor", degradedComplete, configWithCursor(first.update), sdk.ResultComplete},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			run := runCursor(t, tt.client, tt.config, later)
 			if len(run.result.Facts) == 0 {
-				t.Fatal("a held result must keep every fact")
+				t.Fatal("a degraded or partial result must keep every fact")
 			}
-			if run.result.State == sdk.ResultUnchanged {
-				t.Fatal("a degraded scan must never report unchanged")
+			if run.result.State != tt.wantState {
+				t.Fatalf("state = %q, want %q", run.result.State, tt.wantState)
 			}
-			if run.update == nil || !run.update.Hold {
-				t.Fatalf("cursor = %+v, want hold", run.update)
+			if run.result.Generation.FreshnessHint == first.result.Generation.FreshnessHint {
+				t.Fatalf("degraded/partial claim copied stale clean hint %q", run.result.Generation.FreshnessHint)
 			}
-			if !isBareHold(run.update) {
-				t.Fatalf("hold update carries advance fields: %+v", run.update)
+			if !isUnconfirmedSentinel(run.update) {
+				t.Fatalf("cursor = %+v, want unconfirmed sentinel %q", run.update, cursorUnconfirmedSentinel)
 			}
 			if err := scopecursor.ValidateUpdate(run.update); err != nil {
-				t.Fatalf("ValidateUpdate(hold) = %v", err)
+				t.Fatalf("ValidateUpdate(sentinel) = %v", err)
 			}
-			requireDecisions(t, run.log, "held")
+			requireDecisions(t, run.log, "advanced:unconfirmed")
 		})
 	}
 }
@@ -298,14 +304,19 @@ func TestFailuresNeverCarryACursor(t *testing.T) {
 	badConfig := configWithCursor(first.update)
 	badConfig["surprise_key"] = 1
 
+	badConfigAbsent := handlerTargetConfig()
+	badConfigAbsent["surprise_key"] = 1
+
 	tests := []struct {
 		name   string
 		client *cursorClient
 		config map[string]any
 		state  sdk.ResultState
 	}{
-		{"retryable registry failure", down, configWithCursor(first.update), sdk.ResultRetryable},
-		{"terminal invalid config", newCursorClient(), badConfig, sdk.ResultTerminal},
+		{"retryable registry failure, stored cursor", down, configWithCursor(first.update), sdk.ResultRetryable},
+		{"retryable registry failure, absent cursor", down, handlerTargetConfig(), sdk.ResultRetryable},
+		{"terminal invalid config, stored cursor", newCursorClient(), badConfig, sdk.ResultTerminal},
+		{"terminal invalid config, absent cursor", newCursorClient(), badConfigAbsent, sdk.ResultTerminal},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

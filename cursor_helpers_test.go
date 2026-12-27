@@ -27,6 +27,7 @@ type cursorClient struct {
 	referrers    map[string][]oci.Descriptor
 	incomplete   bool
 	referrersErr error
+	blobErr      error
 	pingErr      error
 }
 
@@ -91,6 +92,9 @@ func (c *cursorClient) GetManifest(_ context.Context, _, reference string) (dist
 }
 
 func (c *cursorClient) GetBlob(context.Context, string, string) (distribution.BlobResponse, error) {
+	if c.blobErr != nil {
+		return distribution.BlobResponse{}, c.blobErr
+	}
 	return distribution.BlobResponse{}, nil
 }
 
@@ -144,16 +148,29 @@ func runCursor(t *testing.T, client runtime.RegistryClient, config map[string]an
 // hostCursorFor renders an emitted update as the host_scope_cursor value the
 // host injects on the next claim.
 func hostCursorFor(update *scopecursor.Update) map[string]any {
-	metadata := make(map[string]any, len(update.Metadata))
-	for key, value := range update.Metadata {
-		metadata[key] = value
-	}
-	return map[string]any{
+	cursor := map[string]any{
 		"cursor_value": update.CursorValue,
-		"metadata":     metadata,
 		"cas_version":  1,
 		"updated_at":   "2026-10-01T12:00:00Z",
 	}
+	if len(update.Metadata) > 0 {
+		metadata := make(map[string]any, len(update.Metadata))
+		for key, value := range update.Metadata {
+			metadata[key] = value
+		}
+		cursor["metadata"] = metadata
+	}
+	return cursor
+}
+
+// simulateHostCursorUpdate applies one satellite cursor update to the host's
+// stored cursor the way core Eshu does: nil or hold=true leaves the stored
+// cursor untouched; hold=false overwrites it with the emitted update.
+func simulateHostCursorUpdate(stored, update *scopecursor.Update) *scopecursor.Update {
+	if update == nil || update.Hold {
+		return stored
+	}
+	return update
 }
 
 // configWithCursor is the target config plus an injected host cursor.
@@ -206,9 +223,10 @@ func advanceCursor(t *testing.T, client runtime.RegistryClient, now time.Time) c
 	return first
 }
 
-// isBareHold reports whether update is exactly {"hold": true} with no advance
-// fields, the only shape the host accepts for a hold.
-func isBareHold(update *scopecursor.Update) bool {
-	return update != nil && update.Hold && update.CursorValue == "" && update.ETag == "" &&
-		update.Serial == "" && update.WatermarkAt == "" && len(update.Metadata) == 0
+// isUnconfirmedSentinel reports whether update is exactly
+// {"cursor_value": "oci-registry-unconfirmed"} with hold=false and all other
+// cursor fields empty.
+func isUnconfirmedSentinel(update *scopecursor.Update) bool {
+	return update != nil && !update.Hold && update.CursorValue == cursorUnconfirmedSentinel &&
+		update.ETag == "" && update.Serial == "" && update.WatermarkAt == "" && len(update.Metadata) == 0
 }

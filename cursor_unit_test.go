@@ -47,11 +47,13 @@ func matchingCursor(fingerprint string, fullAt time.Time) hostCursor {
 	}}
 }
 
-// TestApplyHostCursorHoldsOnAnyDegradation proves the hold rule is strict:
-// any warning fact (even an informational one), any warning or partial
-// status, a partial state, or a missing hint holds the cursor, and a stored
-// matching cursor is never confirmed from such a result.
-func TestApplyHostCursorHoldsOnAnyDegradation(t *testing.T) {
+// TestApplyHostCursorEmitsUnconfirmedSentinelOnAnyDegradation proves the
+// sentinel rule is strict: any warning fact (even an informational one), any
+// warning or partial status, a partial state, or a missing hint emits the
+// unconfirmed sentinel (hold=false, no metadata), never confirms unchanged,
+// and never leaves a stale clean hint matching the stored cursor on the
+// generation.
+func TestApplyHostCursorEmitsUnconfirmedSentinelOnAnyDegradation(t *testing.T) {
 	t.Parallel()
 
 	repo := unitFact(oci.FactKindRepository, map[string]any{})
@@ -86,22 +88,44 @@ func TestApplyHostCursorHoldsOnAnyDegradation(t *testing.T) {
 			t.Parallel()
 			var log bytes.Buffer
 			got, update := applyHostCursor(tt.result, cursor, "fp", now, &log)
-			if !isBareHold(update) {
-				t.Fatalf("cursor = %+v, want hold", update)
+			if !isUnconfirmedSentinel(update) {
+				t.Fatalf("cursor = %+v, want unconfirmed sentinel %q", update, cursorUnconfirmedSentinel)
 			}
 			if got.State != tt.result.State || len(got.Facts) != len(tt.result.Facts) {
-				t.Fatalf("held result changed: state=%q facts=%d", got.State, len(got.Facts))
+				t.Fatalf("degraded result changed: state=%q facts=%d", got.State, len(got.Facts))
 			}
-			requireDecisions(t, log.String(), "held")
+			if got.Generation.FreshnessHint == cursor.state.CursorValue {
+				t.Fatalf("degraded result kept stale clean freshness_hint %q", got.Generation.FreshnessHint)
+			}
+			requireDecisions(t, log.String(), "advanced:unconfirmed")
 		})
+	}
+
+	// A freshly computed degraded hint distinct from the stored clean cursor
+	// is preserved as the degraded generation's own hint (never replaced with
+	// the stale clean hint).
+	distinctDegraded := unitResult(sdk.ResultPartial, []sdk.Fact{repo}, []sdk.Status{{Class: sdk.StatusWarning, Partial: true}})
+	distinctDegraded.Generation.FreshnessHint = "oci-hint-degraded-2"
+	var distinctLog bytes.Buffer
+	gotDistinct, distinctUpdate := applyHostCursor(distinctDegraded, cursor, "fp", now, &distinctLog)
+	if !isUnconfirmedSentinel(distinctUpdate) {
+		t.Fatalf("distinct degraded cursor = %+v, want unconfirmed sentinel", distinctUpdate)
+	}
+	if gotDistinct.Generation.FreshnessHint != "oci-hint-degraded-2" {
+		t.Fatalf("distinct degraded hint = %q, want %q", gotDistinct.Generation.FreshnessHint, "oci-hint-degraded-2")
 	}
 
 	noHint := unitResult(sdk.ResultComplete, []sdk.Fact{repo}, nil)
 	noHint.Generation.FreshnessHint = ""
 	var log bytes.Buffer
-	if _, update := applyHostCursor(noHint, cursor, "fp", now, &log); update == nil || !update.Hold {
-		t.Fatalf("empty hint cursor = %+v, want hold", update)
+	gotNoHint, update := applyHostCursor(noHint, cursor, "fp", now, &log)
+	if !isUnconfirmedSentinel(update) {
+		t.Fatalf("empty hint cursor = %+v, want unconfirmed sentinel", update)
 	}
+	if gotNoHint.Generation.FreshnessHint != "" {
+		t.Fatalf("empty hint became %q, want empty", gotNoHint.Generation.FreshnessHint)
+	}
+	requireDecisions(t, log.String(), "advanced:unconfirmed")
 }
 
 // TestApplyHostCursorNeverTouchesFailures proves retryable and terminal
