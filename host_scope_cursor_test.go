@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,9 +65,10 @@ func withHostScopeCursor(value any) map[string]any {
 	return config
 }
 
-// TestHandleToleratesValidHostScopeCursorByteIdentical proves release T is
-// tolerance-only: a valid injected cursor is stripped before strict decoding,
-// changes nothing, and no cursor is emitted.
+// TestHandleToleratesValidHostScopeCursorByteIdentical proves a valid
+// injected cursor is stripped before strict decoding and, when its guards do
+// not match, changes nothing about the emitted result. Handle returns only
+// the SDK result; the cursor update travels through HandleWithCursor.
 func TestHandleToleratesValidHostScopeCursorByteIdentical(t *testing.T) {
 	t.Parallel()
 
@@ -83,10 +85,15 @@ func TestHandleToleratesValidHostScopeCursorByteIdentical(t *testing.T) {
 		t.Fatalf("output with valid host_scope_cursor differs from output without it\n got: %s\nwant: %s", got, want)
 	}
 	if strings.Contains(string(got), `"cursor"`) {
-		t.Fatalf("release T must not emit a cursor field: %s", got)
+		t.Fatalf("the SDK result must not embed a cursor field: %s", got)
 	}
-	if gotLog != wantLog {
-		t.Fatalf("log with valid cursor = %q, want %q", gotLog, wantLog)
+	// The fixture guards ("fp"/"1") do not match this config, so the claim is
+	// a guard-mismatch miss rather than the no-cursor miss.
+	if want := []string{"miss:guard_mismatch"}; !slices.Equal(decisionTokens(gotLog), want) {
+		t.Fatalf("decisions with valid cursor = %v, want %v", decisionTokens(gotLog), want)
+	}
+	if want := []string{"miss"}; !slices.Equal(decisionTokens(wantLog), want) {
+		t.Fatalf("decisions without cursor = %v, want %v", decisionTokens(wantLog), want)
 	}
 	if len(config) != len(snapshot) {
 		t.Fatal("Handle mutated the caller's config map")
@@ -97,7 +104,8 @@ func TestHandleToleratesValidHostScopeCursorByteIdentical(t *testing.T) {
 }
 
 // TestHandleFailsOpenOnMalformedHostScopeCursor proves every unusable cursor
-// shape is a safe miss: success, byte-identical output, one bounded log line.
+// shape is a safe miss: success, byte-identical output, one bounded
+// ignored_invalid line followed by the miss decision.
 func TestHandleFailsOpenOnMalformedHostScopeCursor(t *testing.T) {
 	t.Parallel()
 
@@ -133,10 +141,13 @@ func TestHandleFailsOpenOnMalformedHostScopeCursor(t *testing.T) {
 				t.Fatalf("output differs from the no-cursor run\n got: %s\nwant: %s", got, want)
 			}
 			if strings.Contains(string(got), `"cursor"`) {
-				t.Fatalf("release T must not emit a cursor field: %s", got)
+				t.Fatalf("the SDK result must not embed a cursor field: %s", got)
 			}
-			if lines := strings.Count(log, `"event":"scope_cursor"`); lines != 1 {
-				t.Fatalf("scope_cursor log lines = %d, want exactly one bounded line: %q", lines, log)
+			if lines := strings.Count(log, `"event":"scope_cursor"`); lines != 2 {
+				t.Fatalf("scope_cursor log lines = %d, want ignored_invalid then miss: %q", lines, log)
+			}
+			if !strings.Contains(log, `"cursor_decision":"miss"`) {
+				t.Fatalf("log %q missing the miss decision", log)
 			}
 			for _, fragment := range []string{`"event":"scope_cursor"`, `"cursor_decision":"ignored_invalid"`, `"reason":"` + tt.wantReason + `"`} {
 				if !strings.Contains(log, fragment) {

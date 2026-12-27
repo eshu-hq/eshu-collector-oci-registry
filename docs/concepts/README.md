@@ -35,8 +35,8 @@ The full table lives in the [facts reference](../reference/facts.md). It mirrors
 Eshu hasn't checked the bytes itself.
 
 
-The component is `dev.eshu.collector.oci-registry`, version `0.3.1`,
-collector kind `oci_registry`. It declares Eshu core `>=0.0.5 <0.2.0`
+The component is `dev.eshu.collector.oci-registry`, version `0.4.0`,
+collector kind `oci_registry`. It declares Eshu core `>=0.1.1 <0.2.0`
 and speaks `collector-sdk/v1alpha1` over the process adapter.
 
 ## Following one claim through
@@ -50,9 +50,28 @@ API, the tag list passed the bounded window, or a tag or child
 manifest couldn't be read; each becomes a warning fact), `retryable` (rate limits, network errors, server 5xx), or
 `terminal` (login refused, missing repository, bad setup, spent
 budget). A failed run returns no facts, and a cancelled run returns no
-result at all. The collector never returns `unchanged`, because the
-host sends no earlier digest; Eshu spots duplicates with a freshness
-hint instead.
+result at all.
+
+## Skipping an unchanged repository
+
+From version 0.4.0 the collector uses the host's scope cursor. Each run
+still lists tags and reads manifests, then builds the freshness hint: a
+digest over every `(repository, tag, manifest digest)`, every referrer
+and every warning. A clean `complete` run stores that hint as the
+cursor, together with a fingerprint of the non-secret setup (never a
+credential or a URL with a login) and a `digest_version` tag. When the
+next run finds the same hint, the same fingerprint and version, and a
+last full emission under 24 hours old, it returns `unchanged` with no
+facts instead of sending the whole repository again. A changed tag, a
+new or removed referrer, an edited setup value, or a day passing sends
+the full set again.
+
+A `partial` run, or a `complete` run that carries any warning, such as
+a truncated tag list, tells the host to hold the cursor: it neither
+advances nor confirms. A `retryable` or `terminal` run sends no cursor.
+The collector does not send HTTP `If-None-Match`; the registry calls it
+makes carry no conditional-request support, so the saving is emission and
+commit cost, not registry reads.
 
 ## Keeping your identity on a switch, and grants
 

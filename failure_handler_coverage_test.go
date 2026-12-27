@@ -216,7 +216,7 @@ func TestCompleteResultFallsBackToStarted(t *testing.T) {
 
 	var handler Handler
 	started := time.Now().UTC()
-	result := handler.completeResult(handlerClaim(), runtime.ScanResult{}, started, DefaultResourceUse())
+	result, _ := handler.completeResult(handlerClaim(), runtime.ScanResult{}, started, DefaultResourceUse(), hostCursor{}, "fp")
 	if result.State != sdk.ResultComplete {
 		t.Fatalf("State = %q, want complete", result.State)
 	}

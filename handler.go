@@ -57,10 +57,12 @@ type Handler struct {
 	// Discoverer enumerates repositories for multi-repository targets; nil
 	// falls back to NewClient if it implements RepositoryDiscoverer.
 	Discoverer runtime.RepositoryDiscoverer
-	// Log receives one bounded JSON diagnostic line per claim; nil discards
-	// it. The binary points it at stderr, which the extension host's process
-	// runner does not surface (it keeps only a byte count), so the line helps
-	// a local run and a test, not an operator in production.
+	// Log receives bounded JSON diagnostic lines per claim: the claim outcome
+	// line, plus one scope_cursor decision line for a claim that reaches a
+	// cursor decision and one more when an injected host cursor was unusable;
+	// nil discards them. The binary points it at stderr, which the extension
+	// host's process runner does not surface (it keeps only a byte count), so
+	// the lines help a local run and a test, not an operator in production.
 	Log io.Writer
 	// Limits bounds one claim's emission; the zero value selects defaults.
 	Limits ResourceUse
@@ -90,12 +92,25 @@ func (h Handler) limits() ResourceUse {
 // claim unchanged so the host's identity check passes. A host cancellation
 // returns an error instead of a result so nothing commits for a dead claim.
 func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error) {
+	result, _, err := h.HandleWithCursor(ctx, request)
+	return result, err
+}
+
+// HandleWithCursor is Handle plus the host scope cursor decision (Class B
+// index digest). The returned update is nil unless the claim finished
+// complete or partial: nil means "send no cursor field", a hold update
+// means "keep the stored cursor", and any other update advances or confirms
+// it. A clean complete claim whose freshness hint equals a fresh,
+// guard-matching host cursor comes back as an unchanged result with no facts.
+// Retryable and terminal results never carry an update. A bad injected
+// cursor is a safe miss, never an error.
+func (h Handler) HandleWithCursor(ctx context.Context, request Request) (sdk.Result, *scopecursor.Update, error) {
 	started := h.now()
 	claim := request.Claim
-	config, cursorReason := stripHostScopeCursor(request.Config)
-	if cursorReason != "" {
-		// Tolerance only: bad host cursor state is a safe miss, never terminal.
-		scopecursor.LogDecision(h.Log, scopecursor.DecisionIgnoredInvalid, cursorReason)
+	cursor, config := extractHostCursor(request.Config)
+	if cursor.invalidReason != "" {
+		// A bad host cursor is a safe miss, never terminal.
+		scopecursor.LogDecision(h.Log, scopecursor.DecisionIgnoredInvalid, cursor.invalidReason)
 	}
 	target, configLimits, err := resolveTarget(config, claim.Scope.ID, h.getenv)
 	if err != nil {
@@ -103,10 +118,10 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 		if errors.As(err, &regErr) {
 			failure := classifyFailure(ctx, err)
 			h.logFailure(claim, failure)
-			return failureResult(claim, started, failure, 0), nil
+			return failureResult(claim, started, failure, 0), nil, nil
 		}
 		h.logConfigFailure(claim, err)
-		return budgetResult(claim, started, FailureInvalidConfig), nil
+		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
 	}
 	// The activation's limits win where set; the handler value fills the
 	// gaps, then the built-in defaults.
@@ -114,13 +129,13 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 	token, err := fencingToken(claim.FencingToken)
 	if err != nil {
 		h.logConfigFailure(claim, err)
-		return budgetResult(claim, started, FailureInvalidConfig), nil
+		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
 	}
 	runCtx, cancel, ok := claimContext(ctx, claim, started, limits)
 	defer cancel()
 	if !ok {
 		h.logFailure(claim, Failure{Class: FailureClaimDeadline})
-		return failureResult(claim, started, Failure{Class: FailureClaimDeadline}, 0), nil
+		return failureResult(claim, started, Failure{Class: FailureClaimDeadline}, 0), nil, nil
 	}
 	factory := h.NewClient
 	if factory == nil {
@@ -138,7 +153,7 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 	collected, matched, err := source.ScanClaim(runCtx, claim.Scope.ID, claim.GenerationID, token)
 	if err != nil || stoppedAtClaimDeadline(runCtx) {
 		if runCtx.Err() != nil && !stoppedAtClaimDeadline(runCtx) && ctx.Err() != nil {
-			return sdk.Result{}, ctx.Err()
+			return sdk.Result{}, nil, ctx.Err()
 		}
 		failure := Failure{}
 		if err != nil {
@@ -149,16 +164,25 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 		}
 		latency := h.now().Sub(started)
 		h.logFailure(claim, failure)
-		return failureResult(claim, started, failure, latency), nil
+		return failureResult(claim, started, failure, latency), nil, nil
 	}
 	if !matched {
 		h.logConfigFailure(claim, fmt.Errorf("no configured target matches scope_id %q", claim.Scope.ID))
-		return budgetResult(claim, started, FailureInvalidConfig), nil
+		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
 	}
-	return h.completeResult(claim, collected, started, limits), nil
+	fingerprint := cursorConfigFingerprint(claim.InstanceID, target, limits)
+	result, update := h.completeResult(claim, collected, started, limits, cursor, fingerprint)
+	return result, update, nil
 }
 
-func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, started time.Time, limits ResourceUse) sdk.Result {
+func (h Handler) completeResult(
+	claim sdk.Claim,
+	collected runtime.ScanResult,
+	started time.Time,
+	limits ResourceUse,
+	cursor hostCursor,
+	fingerprint string,
+) (sdk.Result, *scopecursor.Update) {
 	observedAt := collected.Generation.ObservedAt.UTC()
 	if observedAt.IsZero() {
 		observedAt = started
@@ -166,7 +190,7 @@ func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, s
 	facts := collected.Facts
 	if class := checkBudgets(facts, limits); class != "" {
 		h.logFailure(claim, Failure{Class: class})
-		return budgetResult(claim, started, class)
+		return budgetResult(claim, started, class), nil
 	}
 	partial, warnings := degradedCoverage(facts)
 	result := sdk.Result{
@@ -197,10 +221,11 @@ func (h Handler) completeResult(claim sdk.Claim, collected runtime.ScanResult, s
 	}
 	if encoded, err := json.Marshal(result); err != nil || len(encoded) > limits.MaxResultBytes {
 		h.logFailure(claim, Failure{Class: FailureResultBudget})
-		return budgetResult(claim, started, FailureResultBudget)
+		return budgetResult(claim, started, FailureResultBudget), nil
 	}
+	result, update := applyHostCursor(result, cursor, fingerprint, h.now(), h.Log)
 	h.logSuccess(claim, result)
-	return result
+	return result, update
 }
 
 // degradedCoverage reports whether the scan carries degraded coverage: any

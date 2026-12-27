@@ -15,6 +15,7 @@ import (
 	"time"
 
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
@@ -57,6 +58,9 @@ func fakeRegistry(t *testing.T) *httptest.Server {
 			w.Header().Set("Docker-Content-Digest", digest)
 			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
 			_, _ = w.Write(manifest)
+		case base + "/v2/" + repository + "/blobs/" + configDigest:
+			w.Header().Set("Content-Type", "application/vnd.oci.image.config.v1+json")
+			_, _ = io.WriteString(w, `{"architecture":"amd64","os":"linux","config":{}}`)
 		case base + "/v2/" + repository + "/referrers/" + digest:
 			w.Header().Set("Content-Type", "application/vnd.oci.image.index.v1+json")
 			_, _ = io.WriteString(w, `{"manifests":[]}`)
@@ -116,9 +120,14 @@ func TestRunClaimWritesOneValidResultToStdout(t *testing.T) {
 		}
 		decoder := json.NewDecoder(&stdout)
 		decoder.DisallowUnknownFields()
-		var result sdk.Result
-		if err := decoder.Decode(&result); err != nil {
+		// The wire result is the SDK result plus the optional top-level cursor.
+		var wire scopecursor.WireResult
+		if err := decoder.Decode(&wire); err != nil {
 			t.Fatalf("stdout is not one SDK result: %v", err)
+		}
+		result := wire.Result
+		if wire.Cursor == nil || wire.Cursor.Hold || wire.Cursor.CursorValue != result.Generation.FreshnessHint {
+			t.Fatalf("cursor = %+v, want an advance to the freshness hint", wire.Cursor)
 		}
 		if decoder.More() {
 			t.Fatal("stdout carries more than one JSON value")
@@ -134,8 +143,9 @@ func TestRunClaimWritesOneValidResultToStdout(t *testing.T) {
 				t.Fatalf("output leaks a credential: %s", text)
 			}
 		}
-		if lines := strings.Count(strings.TrimSpace(stderr.String()), "\n"); lines != 0 {
-			t.Fatalf("stderr = %q, want exactly one log line", stderr.String())
+		// One claim line plus one cursor decision line.
+		if lines := strings.Count(strings.TrimSpace(stderr.String()), "\n"); lines != 1 {
+			t.Fatalf("stderr = %q, want exactly two log lines", stderr.String())
 		}
 	}
 }

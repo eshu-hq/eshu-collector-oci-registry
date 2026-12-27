@@ -14,6 +14,19 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
+func TestWireBoundsMatchCoreLiterals(t *testing.T) {
+	t.Parallel()
+
+	if HostConfigKey != "host_scope_cursor" {
+		t.Fatalf("HostConfigKey = %q, want host_scope_cursor", HostConfigKey)
+	}
+	if MaxCursorValueBytes != 4096 || MaxETagBytes != 512 || MaxSerialBytes != 256 ||
+		MaxMetadataEntries != 16 || MaxMetadataKeyBytes != 64 || MaxMetadataValBytes != 256 ||
+		MaxMetadataJSONBytes != 4096 {
+		t.Fatalf("wire bounds drifted from core extensionhost/scope_cursor.go literals")
+	}
+}
+
 func TestValidateUpdateBoundsTable(t *testing.T) {
 	t.Parallel()
 

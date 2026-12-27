@@ -11,10 +11,13 @@ failure class, such as `registry_rate_limited`, `invalid_config`, or
 `claim_deadline_exceeded`. The collector fills in source wait time,
 fact counts, and `retry_after_seconds` (the wait it asks for before a
 retry), but the worker doesn't record or honour them yet, so no
-dashboard shows them. It also writes one JSON line per claim to stderr
+dashboard shows them. It also writes a JSON line per claim to stderr
 with the outcome, scope, failure class, bounded `detail` (when a
 fixed-vocabulary hint applies), operation, HTTP status, and fact
-count, and no addresses, bodies, or secrets. The host keeps only the
+count, and no addresses, bodies, or secrets. A claim that reaches the
+scope-cursor decision adds one `scope_cursor` line carrying only a
+closed decision token (`miss`, `unchanged`, `advanced`, `held`,
+`backstop_forced`, or `ignored_invalid`). The host keeps only the
 byte count and drops the text, so that line helps only in a local run
 (`collector --sdk-stdio < request.json`) or in tests. This collector
 emits no metrics or spans of its own; the manifest declares
