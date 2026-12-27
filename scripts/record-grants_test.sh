@@ -49,4 +49,9 @@ if [[ "${line_count}" -eq 0 ]]; then
   exit 1
 fi
 
+if ! grep -Fq "\"version\": \"${manifest_version}\"" "${repo_root}/grant.example.json"; then
+  echo "FAIL: grant.example.json missing version ${manifest_version}" >&2
+  exit 1
+fi
+
 echo "PASS: all ${line_count} record-grants.sh calls match exact --version ${manifest_version}"

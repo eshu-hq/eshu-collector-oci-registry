@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
 
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 )
 
 func main() {
@@ -80,16 +80,14 @@ func runClaim(
 		return err
 	}
 	handler := collector.Handler{Getenv: getenv, Now: now, Log: stderr}
-	result, err := handler.Handle(ctx, request)
+	result, update, err := handler.HandleWithCursor(ctx, request)
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return errors.New("encode result")
-	}
-	if _, err := stdout.Write(append(encoded, '\n')); err != nil {
-		return fmt.Errorf("write result: %w", err)
+	// Encode refuses a cursor on a retryable or terminal result and
+	// validates every cursor wire bound; its errors never echo cursor values.
+	if err := scopecursor.Encode(stdout, result, update); err != nil {
+		return fmt.Errorf("encode result: %w", err)
 	}
 	return nil
 }

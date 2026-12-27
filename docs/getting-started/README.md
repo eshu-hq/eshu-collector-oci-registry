@@ -7,7 +7,7 @@ one bounded request on stdin, and reads one result from stdout. So
 claim to succeed.
 
 1. Check your core version fits the range in the [manifest](../../manifest.yaml)
-   (`>=0.0.5 <0.2.0`).
+   (`>=0.1.1 <0.2.0`).
 2. Copy [config.example.yaml](../../config.example.yaml). Set `provider`,
    `registry`, `repository`, a sensible `tag_limit`, and the required
    `source_uri`. Public repositories can use `auth_mode: anonymous`;
