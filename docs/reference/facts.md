@@ -60,7 +60,7 @@ When the Referrers API answers 404, the collector reads the OCI 1.0
 fallback tag (`sha256-<hex>`) instead; those referrer facts record
 `source_api_path` `/v2/<repository>/manifests/<alg>-<hex>`.
 
-The component is `dev.eshu.collector.oci-registry`, version `0.3.0`,
+The component is `dev.eshu.collector.oci-registry`, version `0.3.1`,
 collector kind `oci_registry`. It declares Eshu core `>=0.0.5 <0.2.0`
 and speaks `collector-sdk/v1alpha1` over the process adapter.
 

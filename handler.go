@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
@@ -91,7 +92,12 @@ func (h Handler) limits() ResourceUse {
 func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error) {
 	started := h.now()
 	claim := request.Claim
-	target, configLimits, err := resolveTarget(request.Config, claim.Scope.ID, h.getenv)
+	config, cursorReason := stripHostScopeCursor(request.Config)
+	if cursorReason != "" {
+		// Tolerance only: bad host cursor state is a safe miss, never terminal.
+		scopecursor.LogDecision(h.Log, scopecursor.DecisionIgnoredInvalid, cursorReason)
+	}
+	target, configLimits, err := resolveTarget(config, claim.Scope.ID, h.getenv)
 	if err != nil {
 		var regErr regfail.RegistryFailure
 		if errors.As(err, &regErr) {
