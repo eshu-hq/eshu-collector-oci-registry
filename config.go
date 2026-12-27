@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/acr"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/dockerhub"
@@ -104,6 +105,10 @@ func resolveTarget(raw map[string]any, scopeID string, getenv func(string) strin
 	if getenv == nil {
 		getenv = os.Getenv
 	}
+	// Strict decoding below fails closed on unknown keys, so the host-owned
+	// scope cursor must be gone before it. Handle already strips and logs it;
+	// this keeps direct callers tolerant too.
+	raw, _ = stripHostScopeCursor(raw)
 	hostToken := parseHostGitHubAppToken(raw)
 	targets, topLimits, err := decodeTargets(raw)
 	if err != nil {
@@ -131,6 +136,17 @@ func resolveTarget(raw map[string]any, scopeID string, getenv func(string) strin
 		}
 	}
 	return runtime.TargetConfig{}, ResourceUse{}, fmt.Errorf("no configured target matches scope_id %q", scopeID)
+}
+
+// stripHostScopeCursor removes the host-injected host_scope_cursor key from
+// the top-level activation config without mutating the caller's map. This
+// release is tolerance-only: the cursor is never used, so a valid, malformed,
+// or oversized value all fail open to a normal full collection and never
+// become a config error. A non-empty reason is the closed scopecursor token
+// naming why a present value was unusable; the value itself is never echoed.
+func stripHostScopeCursor(raw map[string]any) (map[string]any, string) {
+	_, _, stripped, reason := scopecursor.ExtractFromConfig(raw)
+	return stripped, reason
 }
 
 // decodeTargets decodes the activation config into its repository targets
