@@ -87,6 +87,7 @@ func TestValidateUpdateBoundsTable(t *testing.T) {
 
 		// watermark_at
 		{name: "watermark valid RFC3339", update: &Update{WatermarkAt: "2026-12-27T12:00:00Z"}, wantErr: false},
+		{name: "watermark valid RFC3339Nano", update: &Update{WatermarkAt: "2026-12-27T12:00:00.123456789Z"}, wantErr: false},
 		{name: "watermark invalid", update: &Update{WatermarkAt: "not-a-time"}, wantErr: true},
 		{name: "watermark LF", update: &Update{WatermarkAt: "2026-12-27T12:00:00Z\n"}, wantErr: true},
 

@@ -16,10 +16,10 @@ fi
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
-cat > "${tmp_dir}/fake-eshu" <<'EOF'
+cat > "${tmp_dir}/fake-eshu" <<'INNER'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${FAKE_ESHU_LOG}"
-EOF
+INNER
 chmod +x "${tmp_dir}/fake-eshu"
 
 FAKE_ESHU_LOG="${tmp_dir}/calls.log" \
@@ -27,10 +27,26 @@ FAKE_ESHU_LOG="${tmp_dir}/calls.log" \
   ESHU="${tmp_dir}/fake-eshu" \
   bash "${script_dir}/record-grants.sh"
 
-if ! grep -q -- "--version ${manifest_version}" "${tmp_dir}/calls.log"; then
-  echo "FAIL: record-grants.sh default version does not match manifest.yaml (${manifest_version})" >&2
-  cat "${tmp_dir}/calls.log" >&2
+line_count=0
+while IFS= read -r line; do
+  line_count=$((line_count + 1))
+  matched="$(awk -v want="${manifest_version}" '{
+    for (i = 1; i < NF; i++) {
+      if ($i == "--version" && $(i + 1) == want) {
+        print "ok"
+        exit
+      }
+    }
+  }' <<< "${line}")"
+  if [[ "${matched}" != "ok" ]]; then
+    echo "FAIL: call line ${line_count} did not pass exact --version ${manifest_version}: ${line}" >&2
+    exit 1
+  fi
+done < "${tmp_dir}/calls.log"
+
+if [[ "${line_count}" -eq 0 ]]; then
+  echo "FAIL: record-grants.sh made zero calls" >&2
   exit 1
 fi
 
-echo "PASS: record-grants.sh default version matches manifest.yaml (${manifest_version})"
+echo "PASS: all ${line_count} record-grants.sh calls match exact --version ${manifest_version}"

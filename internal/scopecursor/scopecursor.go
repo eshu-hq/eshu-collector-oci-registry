@@ -155,11 +155,11 @@ func ExtractFromConfig(config map[string]any) (State, bool, map[string]any, stri
 	if err := validateMetadata(raw.Metadata); err != nil {
 		return State{}, false, stripped, InvalidReasonInvalidMetadata
 	}
-	watermark, err := parseOptionalTimestamp(raw.WatermarkAt)
+	watermark, err := parseRFC3339(raw.WatermarkAt)
 	if err != nil {
 		return State{}, false, stripped, InvalidReasonInvalidTime
 	}
-	updatedAt, err := parseOptionalTimestamp(raw.UpdatedAt)
+	updatedAt, err := parseRFC3339(raw.UpdatedAt)
 	if err != nil {
 		return State{}, false, stripped, InvalidReasonInvalidTime
 	}
@@ -237,11 +237,11 @@ func BackstopDue(state State, now time.Time, maxAge time.Duration) bool {
 	if raw == "" {
 		return true
 	}
-	fullAt, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
+	fullAt, err := parseRFC3339(raw)
+	if err != nil || fullAt == nil {
 		return true
 	}
-	return now.UTC().Sub(fullAt.UTC()) >= maxAge
+	return now.UTC().Sub(*fullAt) >= maxAge
 }
 
 // NewMetadata builds a fresh bounded cursor metadata map containing the three
@@ -376,21 +376,6 @@ func parseRFC3339(raw string) (*time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return nil, errors.New("cursor.watermark_at must be a valid RFC3339 timestamp")
-	}
-	utc := parsed.UTC()
-	return &utc, nil
-}
-
-func parseOptionalTimestamp(raw string) (*time.Time, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	if strings.ContainsAny(raw, "\x00\r\n") {
-		return nil, errors.New("timestamp must not contain CR, LF, or NUL bytes")
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return nil, errors.New("timestamp must be valid RFC3339")
 	}
 	utc := parsed.UTC()
 	return &utc, nil
