@@ -19,7 +19,7 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
-// The host-owned scope cursor (eshu-hq/eshu#13386) is a Class B index digest
+// The host-owned scope cursor is a Class B index digest
 // here: the cursor value is the generation FreshnessHint the scan already
 // computes over every (repository, tag, manifest digest) tuple, the emitted
 // referrer identities, the warning outcomes, and the truncation flags. A
