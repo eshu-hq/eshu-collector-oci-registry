@@ -96,14 +96,18 @@ func classifyFailure(ctx context.Context, err error) Failure {
 		// bounded operation token in RegistryFailure.Details when no nested
 		// HTTPError is present (for example, AWS SDK failures).
 		var nested transport.HTTPError
-		_ = errors.As(err, &nested)
-		operation := nested.Operation
+		var operation string
+		var retryAfter time.Duration
+		if errors.As(err, &nested) {
+			operation = nested.Operation
+			retryAfter = nested.RetryAfterDelay()
+		}
 		if operation == "" {
 			operation = operationFromDetails(registryErr.FailureDetails())
 		}
 		failure := Failure{Class: class, Operation: operation}
-		if nested.RetryAfterDelay() > 0 {
-			failure.RetryAfter = nested.RetryAfterDelay()
+		if retryAfter > 0 {
+			failure.RetryAfter = retryAfter
 		}
 		switch class {
 		case regfail.RegistryFailureRetryable, regfail.RegistryFailureRateLimited:

@@ -42,3 +42,17 @@ Text version: the host sends a claim, the collector matches it to a
 configured target, reads the repository within its limits, filters and
 builds facts, and returns one result for the host to validate and
 commit.
+
+## Auth and permissions
+
+How read-only registry credentials reach each provider without entering facts or logs.
+
+```mermaid
+flowchart LR
+  ENV["Env token / basic / AWS workload identity"] --> C["This collector (pull/read only)"]
+  C -->|"HTTPS GET / pull"| REG["OCI registry (GHCR, ECR, ACR, GAR, Harbor, JFrog)"]
+  REG -->|"tags, manifests, referrers"| C
+  C -->|"facts (no secrets)"| H["Eshu host (producer grants)"]
+```
+
+Text version: credentials arrive by environment variable or workload identity token, authenticate pull-only registry reads (and GHCR org package listing where configured), and never appear in facts, logs, or errors. The host admits the 7 emitted fact kinds only with matching core producer grants (`grant.example.json`).

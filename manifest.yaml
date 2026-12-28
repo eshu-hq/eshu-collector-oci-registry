@@ -6,7 +6,7 @@ metadata:
   publisher: eshu-hq
   version: 0.4.0
 spec:
-  # >=0.1.1 rejects v0.1.0 (pre-#13386, fails closed on the host_scope_cursor
+  # >=0.1.1 rejects v0.1.0 (which fails closed on the host_scope_cursor
   # config key and cursor field) while admitting "dev" builds and the next
   # tagged core v0.1.1+.
   compatibleCore: ">=0.1.1 <0.2.0"

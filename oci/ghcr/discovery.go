@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eshu-hq/eshu-collector-oci-registry/internal/linkheader"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
 	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
@@ -375,7 +376,7 @@ func nextLinkReference(header http.Header) (string, bool, error) {
 		return "", false, nil
 	}
 	for _, value := range values {
-		links, ok := splitLinkHeader(value)
+		links, ok := linkheader.Split(value)
 		if !ok {
 			return "", false, errInvalidLinkHeader
 		}
@@ -404,49 +405,6 @@ func nextLinkReference(header http.Header) (string, bool, error) {
 		}
 	}
 	return "", false, nil
-}
-
-func splitLinkHeader(value string) ([]string, bool) {
-	var links []string
-	start := 0
-	inAngle := false
-	inQuote := false
-	escaped := false
-	for index, character := range value {
-		switch {
-		case escaped:
-			escaped = false
-		case character == '\\' && inQuote:
-			escaped = true
-		case character == '"' && !inAngle:
-			inQuote = !inQuote
-		case character == '<' && !inQuote:
-			if inAngle {
-				return nil, false
-			}
-			inAngle = true
-		case character == '>' && !inQuote:
-			if !inAngle {
-				return nil, false
-			}
-			inAngle = false
-		case character == ',' && !inAngle && !inQuote:
-			link := strings.TrimSpace(value[start:index])
-			if link == "" {
-				return nil, false
-			}
-			links = append(links, link)
-			start = index + 1
-		}
-	}
-	if inAngle || inQuote || escaped {
-		return nil, false
-	}
-	last := strings.TrimSpace(value[start:])
-	if last == "" {
-		return nil, false
-	}
-	return append(links, last), true
 }
 
 func validateNextLink(baseURL *url.URL, currentURL url.URL, reference string) (url.URL, error) {
