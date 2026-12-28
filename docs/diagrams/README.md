@@ -50,7 +50,7 @@ How read-only registry credentials reach each provider without entering facts or
 ```mermaid
 flowchart LR
   ENV["Env token / basic / AWS workload identity"] --> C["This collector (pull/read only)"]
-  C -->|"HTTPS GET / pull"| REG["OCI registry (GHCR, ECR, ACR, GAR, Harbor, JFrog)"]
+  C -->|"HTTPS GET / pull"| REG["OCI registry (Docker Hub, GHCR, ECR, ACR, GAR, Harbor, JFrog)"]
   REG -->|"tags, manifests, referrers"| C
   C -->|"facts (no secrets)"| H["Eshu host (producer grants)"]
 ```
