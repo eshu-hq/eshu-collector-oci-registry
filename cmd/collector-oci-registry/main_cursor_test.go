@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // runWithCursor serves one claim, optionally injecting a host cursor into the

@@ -63,6 +63,6 @@ spec:
       sourceConfidence:
         - reported
   telemetry:
-    # Declared only: the collector emits no metric under this prefix. See
-    # docs/guides/operate.md.
+    # Live bounded OTEL metrics emitted under this prefix are relayed in
+    # collector.Result.Telemetry. See docs/reference/telemetry.md.
     metricsPrefix: eshu_dp_oci_registry_collector_

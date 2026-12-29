@@ -70,6 +70,7 @@ for exact environment-variable rules and token-realm boundaries.
 | [Concepts](docs/concepts/README.md) | What it does, the facts story, identity and grants, and what it never does |
 | [Configuration](docs/reference/configuration.md) | Every setting, credentials, limits, and identity on a switch |
 | [Facts](docs/reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
+| [Telemetry](docs/reference/telemetry.md) | Live OTEL metrics, explicit buckets, spans, and canonical stderr JSON logs |
 | [Seed and enable](docs/guides/seed-and-enable.md) | Installing the image into a component folder and getting an activation live |
 | [Operate](docs/guides/operate.md) | Day-to-day signals: what the host shows you and every failure class |
 | [Troubleshoot](docs/guides/troubleshoot.md) | When a claim keeps failing and you only have a class to go on |
@@ -96,7 +97,9 @@ for exact environment-variable rules and token-realm boundaries.
   nothing in this tree references it outside this list.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
-version: `github.com/eshu-hq/eshu-sdk/collector v0.3.0` and
+version: `github.com/eshu-hq/eshu-sdk/collector v0.5.0`,
+`github.com/eshu-hq/eshu-sdk/otel v0.1.0`,
+`github.com/eshu-hq/eshu-sdk/runtimecontract v0.5.0`, and
 `github.com/eshu-hq/eshu-sdk/factschema v0.2.0`, on Go `1.26.12`.
 
 ## Development

@@ -17,9 +17,8 @@ const (
 	// SourceSystem is the source system name facts carry when the claim does
 	// not name one. Hosted claims carry the activation's source system.
 	SourceSystem = oci.SourceSystem
-	// MetricsPrefix is the component-owned metric prefix the manifest declares.
-	// Nothing in this repository emits a metric under it yet; see
-	// docs/guides/operate.md.
+	// MetricsPrefix is the component-owned metric prefix the manifest declares
+	// for live OTEL metrics relayed in collector.Result.Telemetry.
 	MetricsPrefix = "eshu_dp_oci_registry_collector_"
 	// SchemaVersion is the schema version of every emitted oci_registry fact.
 	SchemaVersion = oci.SchemaVersion

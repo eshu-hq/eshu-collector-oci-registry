@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 

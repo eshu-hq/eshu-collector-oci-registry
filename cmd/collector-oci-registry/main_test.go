@@ -15,8 +15,8 @@ import (
 	"time"
 
 	collector "github.com/eshu-hq/eshu-collector-oci-registry"
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // fakeRegistry serves the minimum OCI Distribution surface the collector
@@ -143,9 +143,35 @@ func TestRunClaimWritesOneValidResultToStdout(t *testing.T) {
 				t.Fatalf("output leaks a credential: %s", text)
 			}
 		}
-		// One claim line plus one cursor decision line.
-		if lines := strings.Count(strings.TrimSpace(stderr.String()), "\n"); lines != 1 {
-			t.Fatalf("stderr = %q, want exactly two log lines", stderr.String())
+		// Every stderr line must be canonical structured JSON with telemetry metadata.
+		stderrLines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+		if len(stderrLines) < 2 {
+			t.Fatalf("stderr = %q, want canonical JSON log lines", stderr.String())
+		}
+		var sawClaim, sawCursor, sawScan bool
+		for _, line := range stderrLines {
+			var rec map[string]any
+			if err := json.Unmarshal([]byte(line), &rec); err != nil {
+				t.Fatalf("stderr line is not valid JSON: %q (%v)", line, err)
+			}
+			if rec["service_name"] != "eshu-collector-oci-registry" {
+				t.Fatalf("stderr line missing canonical service_name: %s", line)
+			}
+			if rec["event"] == "oci_registry.claim" {
+				sawClaim = true
+			}
+			if rec["event"] == "scope_cursor" {
+				sawCursor = true
+			}
+			if rec["message"] == "OCI registry scan completed" {
+				sawScan = true
+			}
+		}
+		if !sawClaim || !sawCursor || !sawScan {
+			t.Fatalf("stderr missing expected events (claim=%v cursor=%v scan=%v):\n%s", sawClaim, sawCursor, sawScan, stderr.String())
+		}
+		if result.Telemetry == nil || len(result.Telemetry.Counters) == 0 || len(result.Telemetry.Histograms) == 0 {
+			t.Fatalf("result.Telemetry = %+v, want live counters and histograms", result.Telemetry)
 		}
 	}
 }
