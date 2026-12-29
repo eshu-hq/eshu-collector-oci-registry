@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/acr"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/dockerhub"
@@ -23,6 +22,7 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/harbor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/jfrog"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 type assumeRoleJSON struct {
@@ -263,7 +263,7 @@ func fencingToken(raw string) (int64, error) {
 	}
 	token, err := strconv.ParseInt(trimmed, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("claim fencing_token %q is not an integer", raw)
+		return 0, errors.New("claim fencing_token is not an integer")
 	}
 	return token, nil
 }
@@ -364,7 +364,7 @@ func mapTargetWithAuth(target targetJSON, getenv func(string) string) (runtime.T
 		registry = identity.Registry
 		repository = identity.Repository
 	default:
-		return runtime.TargetConfig{}, false, fmt.Errorf("unsupported provider %q", target.Provider)
+		return runtime.TargetConfig{}, false, errors.New("unsupported provider")
 	}
 	// The host validator requires a source URI on every fact; fail fast on a
 	// blank one instead of emitting facts the host must reject.

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 const unitHint = "oci-hint-1"

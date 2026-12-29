@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // validHostScopeCursor is a well-formed host_scope_cursor value as the host

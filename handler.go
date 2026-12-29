@@ -7,17 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // degradedWarningCodes are the in-band warning codes that mark a scan as
@@ -57,16 +60,23 @@ type Handler struct {
 	// Discoverer enumerates repositories for multi-repository targets; nil
 	// falls back to NewClient if it implements RepositoryDiscoverer.
 	Discoverer runtime.RepositoryDiscoverer
-	// Log receives bounded JSON diagnostic lines per claim: the claim outcome
-	// line, plus one scope_cursor decision line for a committed claim
-	// (complete, partial, or unchanged) that reaches a cursor decision and
-	// one ignored_invalid line when an injected host cursor was unusable;
-	// retryable and terminal claims with a valid or absent cursor emit no
-	// scope_cursor line. Nil discards them. The binary points it at stderr,
-	// which the extension host's process runner does not surface (it keeps
-	// only a byte count), so the lines help a local run and a test, not an
-	// operator in production.
+	// Logger receives canonical trace-correlated structured JSON logs for the
+	// claim and the underlying oci/runtime scan. When non-nil, claim outcomes
+	// and scope-cursor decisions are written through Logger instead of Log.
+	Logger *slog.Logger
+	// Log receives bounded JSON diagnostic lines per claim when Logger is nil.
+	// Nil discards them.
 	Log io.Writer
+	// Meter records live bounded OTEL metrics for the claim. Nil uses a no-op
+	// meter.
+	Meter metric.Meter
+	// Tracer emits bracketed oci_registry.* spans for the claim. Nil uses a
+	// no-op tracer.
+	Tracer trace.Tracer
+	// CollectTelemetry snapshots recorded in-process OTEL metrics for
+	// Result.Telemetry relay. Called with context.WithoutCancel(ctx) and
+	// subject to the post-telemetry MaxResultBytes cap.
+	CollectTelemetry func(context.Context) (*sdk.Telemetry, error)
 	// Limits bounds one claim's emission; the zero value selects defaults.
 	Limits ResourceUse
 }
@@ -110,37 +120,68 @@ func (h Handler) Handle(ctx context.Context, request Request) (sdk.Result, error
 // emits in full and advances the cursor to the hint. A bad injected cursor is
 // a safe miss, never an error.
 func (h Handler) HandleWithCursor(ctx context.Context, request Request) (sdk.Result, *scopecursor.Update, error) {
+	wallStart := time.Now()
 	started := h.now()
 	claim := request.Claim
+	rec := newTelemetryRecorder(h.Meter)
+
+	claimCtx, claimSpan := h.tracer().Start(ctx, SpanClaim)
+	defer claimSpan.End()
+
+	finishFailure := func(provider oci.Provider, failure Failure, latency time.Duration, limits ResourceUse) sdk.Result {
+		res := failureResult(claim, started, failure, latency)
+		fc := closedFailureClass(failure.Class)
+		claimSpan.SetAttributes(
+			attribute.String("oci_registry.provider", closedProvider(provider)),
+			attribute.String("oci_registry.outcome", closedOutcome(string(res.State))),
+			attribute.String("oci_registry.failure_class", fc),
+		)
+		claimSpan.SetStatus(codes.Error, fc)
+		rec.recordClaim(claimCtx, provider, string(res.State), failure.Class, time.Since(wallStart), nil, encodedWireSize(res, nil))
+		h.attachTelemetry(claimCtx, &res, nil, limits)
+		h.logFailure(claimCtx, claim, failure)
+		return res
+	}
+	finishConfigFailure := func(provider oci.Provider, err error, limits ResourceUse) sdk.Result {
+		res := budgetResult(claim, started, FailureInvalidConfig)
+		claimSpan.SetAttributes(
+			attribute.String("oci_registry.provider", closedProvider(provider)),
+			attribute.String("oci_registry.outcome", string(res.State)),
+			attribute.String("oci_registry.failure_class", FailureInvalidConfig),
+		)
+		claimSpan.SetStatus(codes.Error, FailureInvalidConfig)
+		rec.recordClaim(claimCtx, provider, string(res.State), FailureInvalidConfig, time.Since(wallStart), nil, encodedWireSize(res, nil))
+		h.attachTelemetry(claimCtx, &res, nil, limits)
+		h.logConfigFailure(claimCtx, claim, err)
+		return res
+	}
+
 	cursor, config := extractHostCursor(request.Config)
 	if cursor.invalidReason != "" {
 		// A bad host cursor is a safe miss, never terminal.
-		scopecursor.LogDecision(h.Log, scopecursor.DecisionIgnoredInvalid, cursor.invalidReason)
+		h.logCursorDecision(claimCtx, scopecursor.DecisionIgnoredInvalid, cursor.invalidReason)
+		rec.recordCursorDecision(claimCtx, scopecursor.DecisionIgnoredInvalid, cursor.invalidReason)
 	}
 	target, configLimits, err := resolveTarget(config, claim.Scope.ID, h.getenv)
 	if err != nil {
+		limits := h.limits()
 		var regErr regfail.RegistryFailure
 		if errors.As(err, &regErr) {
-			failure := classifyFailure(ctx, err)
-			h.logFailure(claim, failure)
-			return failureResult(claim, started, failure, 0), nil, nil
+			return finishFailure("", classifyFailure(claimCtx, err), 0, limits), nil, nil
 		}
-		h.logConfigFailure(claim, err)
-		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
+		return finishConfigFailure("", err, limits), nil, nil
 	}
 	// The activation's limits win where set; the handler value fills the
 	// gaps, then the built-in defaults.
 	limits := configLimits.overlay(h.limits())
 	token, err := fencingToken(claim.FencingToken)
 	if err != nil {
-		h.logConfigFailure(claim, err)
-		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
+		return finishConfigFailure(target.Provider, err, limits), nil, nil
 	}
-	runCtx, cancel, ok := claimContext(ctx, claim, started, limits)
+	runCtx, cancel, ok := claimContext(claimCtx, claim, started, limits)
 	defer cancel()
 	if !ok {
-		h.logFailure(claim, Failure{Class: FailureClaimDeadline})
-		return failureResult(claim, started, Failure{Class: FailureClaimDeadline}, 0), nil, nil
+		return finishFailure(target.Provider, Failure{Class: FailureClaimDeadline}, 0, limits), nil, nil
 	}
 	factory := h.NewClient
 	if factory == nil {
@@ -153,11 +194,34 @@ func (h Handler) HandleWithCursor(ctx context.Context, request Request) (sdk.Res
 		},
 		ClientFactory:        factory,
 		RepositoryDiscoverer: h.Discoverer,
+		Logger:               h.Logger,
 		Clock:                h.Now,
 	}
-	collected, matched, err := source.ScanClaim(runCtx, claim.Scope.ID, claim.GenerationID, token)
+
+	scanCtx, scanSpan := h.tracer().Start(
+		runCtx,
+		SpanScan,
+		trace.WithAttributes(
+			attribute.String("oci_registry.provider", closedProvider(target.Provider)),
+			attribute.String("oci_registry.scan_mode", closedScanMode(target.IsDiscoveryTarget())),
+			attribute.String("oci_registry.tls_mode", closedTLSMode(target.TLSMode())),
+		),
+	)
+	scanWallStart := time.Now()
+	collected, matched, err := source.ScanClaim(scanCtx, claim.Scope.ID, claim.GenerationID, token)
+	rec.recordScan(claimCtx, target.Provider, target.IsDiscoveryTarget(), time.Since(scanWallStart))
 	if err != nil || stoppedAtClaimDeadline(runCtx) {
 		if runCtx.Err() != nil && !stoppedAtClaimDeadline(runCtx) && ctx.Err() != nil {
+			scanSpan.SetStatus(codes.Error, regfail.RegistryFailureCanceled)
+			scanSpan.End()
+			claimSpan.SetAttributes(
+				attribute.String("oci_registry.provider", closedProvider(target.Provider)),
+				attribute.String("oci_registry.outcome", "canceled"),
+				attribute.String("oci_registry.failure_class", regfail.RegistryFailureCanceled),
+			)
+			claimSpan.SetStatus(codes.Error, regfail.RegistryFailureCanceled)
+			rec.recordClaim(claimCtx, target.Provider, "canceled", regfail.RegistryFailureCanceled, time.Since(wallStart), nil, 0)
+			h.logCanceled(claimCtx, claim)
 			return sdk.Result{}, nil, ctx.Err()
 		}
 		failure := Failure{}
@@ -167,16 +231,19 @@ func (h Handler) HandleWithCursor(ctx context.Context, request Request) (sdk.Res
 		if stoppedAtClaimDeadline(runCtx) && (!failure.Terminal || failure.Class == regfail.RegistryFailureCanceled) {
 			failure = Failure{Class: FailureClaimDeadline}
 		}
-		latency := h.now().Sub(started)
-		h.logFailure(claim, failure)
-		return failureResult(claim, started, failure, latency), nil, nil
+		scanSpan.SetStatus(codes.Error, closedFailureClass(failure.Class))
+		scanSpan.End()
+		return finishFailure(target.Provider, failure, h.now().Sub(started), limits), nil, nil
 	}
+	scanSpan.SetAttributes(attribute.Int("oci_registry.fact_count", len(collected.Facts)))
+	scanSpan.SetStatus(codes.Ok, "")
+	scanSpan.End()
+
 	if !matched {
-		h.logConfigFailure(claim, fmt.Errorf("no configured target matches scope_id %q", claim.Scope.ID))
-		return budgetResult(claim, started, FailureInvalidConfig), nil, nil
+		return finishConfigFailure(target.Provider, errors.New("no configured target matches scope_id"), limits), nil, nil
 	}
 	fingerprint := cursorConfigFingerprint(claim.InstanceID, target, limits)
-	result, update := h.completeResult(claim, collected, started, limits, cursor, fingerprint)
+	result, update := h.completeClaimResult(claimCtx, target.Provider, claim, collected, started, wallStart, limits, cursor, fingerprint, rec, claimSpan)
 	return result, update, nil
 }
 
@@ -188,14 +255,29 @@ func (h Handler) completeResult(
 	cursor hostCursor,
 	fingerprint string,
 ) (sdk.Result, *scopecursor.Update) {
+	return h.completeClaimResult(context.Background(), "", claim, collected, started, time.Now(), limits, cursor, fingerprint, telemetryRecorder{}, nil)
+}
+
+func (h Handler) completeClaimResult(
+	ctx context.Context,
+	provider oci.Provider,
+	claim sdk.Claim,
+	collected runtime.ScanResult,
+	started time.Time,
+	wallStart time.Time,
+	limits ResourceUse,
+	cursor hostCursor,
+	fingerprint string,
+	rec telemetryRecorder,
+	claimSpan trace.Span,
+) (sdk.Result, *scopecursor.Update) {
 	observedAt := collected.Generation.ObservedAt.UTC()
 	if observedAt.IsZero() {
 		observedAt = started
 	}
 	facts := collected.Facts
 	if class := checkBudgets(facts, limits); class != "" {
-		h.logFailure(claim, Failure{Class: class})
-		return budgetResult(claim, started, class), nil
+		return h.finishBudgetFailure(ctx, provider, claim, started, wallStart, limits, class, rec, claimSpan), nil
 	}
 	partial, warnings := degradedCoverage(facts)
 	result := sdk.Result{
@@ -225,12 +307,56 @@ func (h Handler) completeResult(
 		})
 	}
 	if encoded, err := json.Marshal(result); err != nil || len(encoded) > limits.MaxResultBytes {
-		h.logFailure(claim, Failure{Class: FailureResultBudget})
-		return budgetResult(claim, started, FailureResultBudget), nil
+		return h.finishBudgetFailure(ctx, provider, claim, started, wallStart, limits, FailureResultBudget, rec, claimSpan), nil
 	}
-	result, update := applyHostCursor(result, cursor, fingerprint, h.now(), h.Log)
-	h.logSuccess(claim, result)
+	result, update, decision, reason := decideHostCursor(result, cursor, fingerprint, h.now())
+	if decision != "" {
+		h.logCursorDecision(ctx, decision, reason)
+		rec.recordCursorDecision(ctx, decision, reason)
+	}
+	rec.recordClaim(ctx, provider, string(result.State), "", time.Since(wallStart), result.Facts, encodedWireSize(result, update))
+	if claimSpan != nil {
+		attrs := []attribute.KeyValue{
+			attribute.String("oci_registry.provider", closedProvider(provider)),
+			attribute.String("oci_registry.outcome", closedOutcome(string(result.State))),
+			attribute.Int("oci_registry.fact_count", len(result.Facts)),
+		}
+		if decision != "" {
+			attrs = append(attrs, attribute.String("oci_registry.cursor_decision", closedCursorDecision(decision)))
+		}
+		claimSpan.SetAttributes(attrs...)
+		claimSpan.SetStatus(codes.Ok, "")
+	}
+	h.attachTelemetry(ctx, &result, update, limits)
+	h.logSuccess(ctx, claim, result)
 	return result, update
+}
+
+func (h Handler) finishBudgetFailure(
+	ctx context.Context,
+	provider oci.Provider,
+	claim sdk.Claim,
+	started time.Time,
+	wallStart time.Time,
+	limits ResourceUse,
+	class string,
+	rec telemetryRecorder,
+	claimSpan trace.Span,
+) sdk.Result {
+	res := budgetResult(claim, started, class)
+	fc := closedFailureClass(class)
+	if claimSpan != nil {
+		claimSpan.SetAttributes(
+			attribute.String("oci_registry.provider", closedProvider(provider)),
+			attribute.String("oci_registry.outcome", string(res.State)),
+			attribute.String("oci_registry.failure_class", fc),
+		)
+		claimSpan.SetStatus(codes.Error, fc)
+	}
+	rec.recordClaim(ctx, provider, string(res.State), class, time.Since(wallStart), nil, encodedWireSize(res, nil))
+	h.attachTelemetry(ctx, &res, nil, limits)
+	h.logFailure(ctx, claim, Failure{Class: class})
+	return res
 }
 
 // degradedCoverage reports whether the scan carries degraded coverage: any
@@ -321,55 +447,4 @@ func claimContext(
 // deadline was reached, as opposed to a host cancel or the claim timeout.
 func stoppedAtClaimDeadline(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), errClaimDeadline)
-}
-
-// logLine is the bounded diagnostic record written to stderr. Every field is
-// a counter or a fixed-vocabulary token; none carries a URL, a provider body,
-// or a secret.
-type logLine struct {
-	Event        string `json:"event"`
-	Outcome      string `json:"outcome"`
-	ScopeID      string `json:"scope_id"`
-	GenerationID string `json:"generation_id"`
-	WorkItemID   string `json:"work_item_id"`
-	Attempt      int    `json:"attempt"`
-	FailureClass string `json:"failure_class,omitempty"`
-	Detail       string `json:"detail,omitempty"`
-	Operation    string `json:"operation,omitempty"`
-	HTTPStatus   int    `json:"http_status,omitempty"`
-	Facts        int    `json:"facts,omitempty"`
-}
-
-func (h Handler) logFailure(claim sdk.Claim, failure Failure) {
-	h.emit(logLine{
-		Event: "oci_registry.claim", Outcome: "failure", ScopeID: claim.Scope.ID, GenerationID: claim.GenerationID,
-		WorkItemID: claim.WorkItemID, Attempt: claim.Attempt, FailureClass: failure.Class, Detail: failure.Detail,
-		Operation: failure.Operation, HTTPStatus: failure.HTTPStatus,
-	})
-}
-
-func (h Handler) logConfigFailure(claim sdk.Claim, err error) {
-	h.emit(logLine{
-		Event: "oci_registry.claim", Outcome: "failure", ScopeID: claim.Scope.ID, GenerationID: claim.GenerationID,
-		WorkItemID: claim.WorkItemID, Attempt: claim.Attempt, FailureClass: FailureInvalidConfig,
-		Detail: err.Error(),
-	})
-}
-
-func (h Handler) logSuccess(claim sdk.Claim, result sdk.Result) {
-	h.emit(logLine{
-		Event: "oci_registry.claim", Outcome: string(result.State), ScopeID: claim.Scope.ID, GenerationID: claim.GenerationID,
-		WorkItemID: claim.WorkItemID, Attempt: claim.Attempt, Facts: len(result.Facts),
-	})
-}
-
-func (h Handler) emit(line logLine) {
-	if h.Log == nil {
-		return
-	}
-	encoded, err := json.Marshal(line)
-	if err != nil {
-		return
-	}
-	_, _ = fmt.Fprintf(h.Log, "%s\n", strings.TrimSpace(string(encoded)))
 }

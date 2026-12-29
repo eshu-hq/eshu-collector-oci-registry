@@ -13,10 +13,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/eshu-hq/eshu-collector-oci-registry/internal/scopecursor"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // The host-owned scope cursor is a Class B index digest
@@ -179,8 +179,16 @@ func withoutUserinfo(raw string) string {
 //   - any other clean complete result emits in full and advances the cursor
 //     to its hint with fresh guard metadata.
 func applyHostCursor(result sdk.Result, cursor hostCursor, configFingerprint string, now time.Time, log io.Writer) (sdk.Result, *scopecursor.Update) {
+	decided, update, decision, reason := decideHostCursor(result, cursor, configFingerprint, now)
+	if decision != "" {
+		writeLegacyCursorDecision(log, decision, reason)
+	}
+	return decided, update
+}
+
+func decideHostCursor(result sdk.Result, cursor hostCursor, configFingerprint string, now time.Time) (sdk.Result, *scopecursor.Update, scopecursor.Decision, string) {
 	if result.State == sdk.ResultRetryable || result.State == sdk.ResultTerminal {
-		return result, nil
+		return result, nil, "", ""
 	}
 	hint := result.Generation.FreshnessHint
 	if degradedResult(result) || hint == "" || hint == cursorUnconfirmedSentinel {
@@ -188,8 +196,7 @@ func applyHostCursor(result sdk.Result, cursor hostCursor, configFingerprint str
 			result.Generation.FreshnessHint == cursorUnconfirmedSentinel {
 			result.Generation.FreshnessHint = ""
 		}
-		scopecursor.LogDecision(log, scopecursor.DecisionAdvanced, "unconfirmed")
-		return result, &scopecursor.Update{CursorValue: cursorUnconfirmedSentinel}
+		return result, &scopecursor.Update{CursorValue: cursorUnconfirmedSentinel}, scopecursor.DecisionAdvanced, "unconfirmed"
 	}
 	decision, reason := scopecursor.DecisionAdvanced, ""
 	switch {
@@ -202,17 +209,41 @@ func applyHostCursor(result sdk.Result, cursor hostCursor, configFingerprint str
 	case scopecursor.BackstopDue(cursor.state, now, cursorBackstopMaxAge):
 		decision = scopecursor.DecisionBackstopForced
 	case cursor.state.CursorValue == hint:
-		scopecursor.LogDecision(log, scopecursor.DecisionUnchanged, "")
 		return unchangedResult(result), &scopecursor.Update{
 			CursorValue: cursor.state.CursorValue,
 			Metadata:    maps.Clone(cursor.state.Metadata),
-		}
+		}, scopecursor.DecisionUnchanged, ""
 	}
-	scopecursor.LogDecision(log, decision, reason)
 	return result, &scopecursor.Update{
 		CursorValue: hint,
 		Metadata:    scopecursor.NewMetadata(configFingerprint, cursorDigestVersion, now, nil),
+	}, decision, reason
+}
+
+func writeLegacyCursorDecision(w io.Writer, decision scopecursor.Decision, reason string) {
+	if w == nil {
+		return
 	}
+	closedReason := closedCursorLogReason(reason)
+	if closedReason == "" ||
+		closedReason == scopecursor.InvalidReasonNotObject ||
+		closedReason == scopecursor.InvalidReasonDecodeFailed ||
+		closedReason == scopecursor.InvalidReasonBoundsExceeded ||
+		closedReason == scopecursor.InvalidReasonInvalidTime ||
+		closedReason == scopecursor.InvalidReasonInvalidMetadata {
+		scopecursor.LogDecision(w, decision, closedReason)
+		return
+	}
+	record := struct {
+		Event          string `json:"event"`
+		CursorDecision string `json:"cursor_decision"`
+		Reason         string `json:"reason,omitempty"`
+	}{
+		Event:          "scope_cursor",
+		CursorDecision: closedCursorDecision(decision),
+		Reason:         closedReason,
+	}
+	_ = json.NewEncoder(w).Encode(record)
 }
 
 // unchangedResult is the zero-fact outcome that reports the claimed scope is

@@ -11,11 +11,13 @@
 // core oci_registry.* fact kinds.
 //
 // Boundary: this package imports only the published SDK modules
-// (eshu-sdk/collector, eshu-sdk/factschema), the standard library, AWS SDK
-// packages for ECR credential minting, and its own internal helpers. It never
-// imports go/internal, another collector implementation, or any core Postgres,
-// graph, queue, or lease handle; the import-boundary test enforces this. The
-// host, not this package, validates the result and owns claims and commits.
+// (eshu-sdk/collector, eshu-sdk/factschema, eshu-sdk/otel,
+// eshu-sdk/runtimecontract), OpenTelemetry and logr packages, the standard
+// library, AWS SDK packages for ECR credential minting, and its own internal
+// helpers. It never imports go/internal, another collector implementation, or
+// any core Postgres, graph, queue, or lease handle; the import-boundary test
+// enforces this. The host, not this package, validates the result and owns
+// claims and commits.
 //
 // Evidence is redacted before emission: unknown annotations, non-allowlisted
 // labels, and credential-bearing URLs are replaced or dropped. Credentials
