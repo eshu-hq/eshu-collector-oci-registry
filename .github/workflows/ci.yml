@@ -18,7 +18,7 @@
 #   dorny/paths-filter v4                ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
 # Reusable pin (peeled commit SHA with version comment, never a mutable
 # tag; re-pin deliberately after reviewing the upstream diff):
-#   eshu-hq/.github go-collector-ci v2    4d01ab90baf5dd77c21cc1ee6bdf701332613449
+#   eshu-hq/.github go-collector-ci v3    84ec542767d3c917279e78f09f7a8b15092ce055
 
 
 name: ci
@@ -137,7 +137,7 @@ jobs:
     # (A `uses` job cannot carry timeout-minutes; the called lanes carry
     # their own.) No secrets pass down: the reusable needs none.
     needs: [changes]
-    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@4d01ab90baf5dd77c21cc1ee6bdf701332613449 # v2
+    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@84ec542767d3c917279e78f09f7a8b15092ce055 # v3
     with:
       module: eshu-collector-oci-registry
       working-directory: .
