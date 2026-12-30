@@ -80,15 +80,15 @@ func TestCIWorkflowKeepsWrapperShape(t *testing.T) {
 	if !ok {
 		t.Fatal("ci.yml has no go-ci job")
 	}
-	if call.Uses != "eshu-hq/.github/.github/workflows/go-collector-ci.yml@4d01ab90baf5dd77c21cc1ee6bdf701332613449" {
-		t.Errorf("go-ci uses %q, want the reviewed v2 SHA pin", call.Uses)
+	if call.Uses != "eshu-hq/.github/.github/workflows/go-collector-ci.yml@84ec542767d3c917279e78f09f7a8b15092ce055" {
+		t.Errorf("go-ci uses %q, want the reviewed v3 SHA pin", call.Uses)
 	}
 	raw, err := os.ReadFile(".github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "# v2") {
-		t.Errorf("ci.yml carries no # v2 version comment on the reusable pin")
+	if !strings.Contains(string(raw), "# v3") {
+		t.Errorf("ci.yml carries no # v3 version comment on the reusable pin")
 	}
 }
 
