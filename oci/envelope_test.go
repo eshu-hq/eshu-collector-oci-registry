@@ -305,6 +305,34 @@ func assertOCIFact(t *testing.T, fact sdk.Fact, factKind, schemaVersion string) 
 	}
 }
 
+// TestRepositoryEnvelopeStripsFragmentsAndSubstringCredentialKeys proves the
+// shared URL sanitizer redacts strictly tighter than the old local copy: a
+// fragment is cleared and a query key merely containing a sensitive
+// substring (my_token) is dropped, while benign keys survive.
+func TestRepositoryEnvelopeStripsFragmentsAndSubstringCredentialKeys(t *testing.T) {
+	t.Parallel()
+
+	observation := RepositoryObservation{
+		Identity: RepositoryIdentity{
+			Provider:   ProviderDockerHub,
+			Registry:   "registry-1.docker.io",
+			Repository: "library/busybox",
+		},
+		GenerationID:        "generation-redact",
+		CollectorInstanceID: "dockerhub-prod",
+		ObservedAt:          time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC),
+		SourceURI:           "https://registry-1.docker.io/v2/library/busybox?n=50&my_token=secret#fragment",
+	}
+
+	fact, err := NewRepositoryEnvelope(observation)
+	if err != nil {
+		t.Fatalf("NewRepositoryEnvelope() error = %v", err)
+	}
+	if fact.SourceRef.URI != "https://registry-1.docker.io/v2/library/busybox?n=50" {
+		t.Fatalf("SourceRef.URI = %q, want the fragment and substring key stripped", fact.SourceRef.URI)
+	}
+}
+
 func assertStringSlice(t *testing.T, got any, want []string) {
 	t.Helper()
 

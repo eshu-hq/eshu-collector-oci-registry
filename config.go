@@ -23,6 +23,7 @@ import (
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/jfrog"
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci/runtime"
 	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/stdio"
 )
 
 type assumeRoleJSON struct {
@@ -433,24 +434,20 @@ func mapTargetWithAuth(target targetJSON, getenv func(string) string) (runtime.T
 }
 
 // decodeReason keeps a JSON decode failure to its reason without echoing
-// decoded values. An unknown key is reported without its name: the key comes
-// from the operator or the host and can be a pasted credential, and the
-// standard library's message would quote it.
+// decoded values. The oci-registry limits branches stay local because they
+// name only fixed-vocabulary budget bounds, never operator input; every
+// other failure delegates to the shared fail-closed stdio.DecodeReason,
+// which never echoes field names or map keys.
 func decodeReason(err error) string {
-	var typeErr *json.UnmarshalTypeError
 	switch {
 	case errors.Is(err, errLimitsUnknownField):
-		return "unknown field"
-	case errors.As(err, &typeErr):
-		return "field " + typeErr.Field + " has the wrong type"
-	case strings.HasPrefix(err.Error(), "json: unknown field"):
 		return "unknown field"
 	case strings.HasPrefix(err.Error(), "field "):
 		// The flexible limits decoder's bounded rejections name only
 		// fixed-vocabulary fields, never values.
 		return err.Error()
 	default:
-		return "malformed JSON"
+		return stdio.DecodeReason(err)
 	}
 }
 

@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2
 	github.com/aws/smithy-go v1.31.2
-	github.com/eshu-hq/eshu-sdk/collector v0.5.0
+	github.com/eshu-hq/eshu-sdk/collector v0.6.0
 	github.com/eshu-hq/eshu-sdk/factschema v0.2.0
 	github.com/eshu-hq/eshu-sdk/otel v0.1.0
 	github.com/eshu-hq/eshu-sdk/runtimecontract v0.5.0

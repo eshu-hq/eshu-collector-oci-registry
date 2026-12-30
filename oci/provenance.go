@@ -6,6 +6,7 @@ package oci
 import (
 	"strings"
 
+	"github.com/eshu-hq/eshu-sdk/collector/urlredact"
 	ociregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/ociregistry/v1"
 )
 
@@ -85,15 +86,16 @@ func typedSubject(subject *Descriptor) *ociregistryv1.Descriptor {
 
 // SanitizeMetadataValue returns an allowlisted annotation or label value
 // that is safe to publish. A value that can carry a URL or userinfo ("://" or
-// "@") goes through sanitizeURL, which strips userinfo and credential query
-// parameters and fails closed on anything it cannot parse. Any other value
-// (an RFC 3339 timestamp, a revision, an SPDX expression) cannot carry a
-// credential URL and is kept as written; sanitizeURL would otherwise blank a
-// timestamp, which net/url rejects as a URL.
+// "@") goes through urlredact.SanitizeURL, which strips userinfo, fragments,
+// and credential query parameters and fails closed on anything it cannot
+// parse. Any other value (an RFC 3339 timestamp, a revision, an SPDX
+// expression) cannot carry a credential URL and is kept as written;
+// SanitizeURL would otherwise blank a timestamp, which net/url rejects as a
+// URL.
 func SanitizeMetadataValue(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if strings.Contains(trimmed, "://") || strings.Contains(trimmed, "@") {
-		return sanitizeURL(trimmed)
+		return urlredact.SanitizeURL(trimmed)
 	}
 	return trimmed
 }
