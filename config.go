@@ -89,7 +89,7 @@ type targetJSON struct {
 // GHCR targets with auth_mode "host_minted" validate its scope_id and spend
 // its token; all other targets accept and ignore it. Its value never reaches
 // an error, a log, or a status.
-const hostMintedTokenKey = "host_github_app_token" // #nosec G101 -- envelope map-key identifier, not a credential; no secret material here, and its value is never logged; triaged under #11
+const hostMintedTokenKey = "host_github_app_token" // #nosec G101 -- envelope map-key identifier, not a credential; no secret material here, and its value is never logged
 
 // resolveTarget decodes the activation config and returns the repository
 // target whose scope ID matches the claim, plus that target's limits. The
