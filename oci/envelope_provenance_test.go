@@ -280,6 +280,34 @@ func envelopeOf(fact sdk.Fact) factschema.Envelope {
 	return factschema.Envelope{FactKind: fact.Kind, SchemaVersion: fact.SchemaVersion, Payload: fact.Payload}
 }
 
+// TestSanitizeMetadataValueStripsFragmentsAndSubstringKeys proves allowlisted
+// annotation values get the shared sanitizer's tighter redaction: fragments
+// are cleared and substring credential keys are dropped, while timestamps
+// and revisions still pass through untouched.
+func TestSanitizeMetadataValueStripsFragmentsAndSubstringKeys(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"fragment stripped", "https://github.com/team/api#readme", "https://github.com/team/api"},
+		{"substring key dropped", "https://example.com/hook?repo_token=abc&tab=1", "https://example.com/hook?tab=1"},
+		{"timestamp kept", "2026-12-02T03:04:05Z", "2026-12-02T03:04:05Z"},
+		{"revision kept", "0123abcd", "0123abcd"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := SanitizeMetadataValue(tc.value); got != tc.want {
+				t.Fatalf("SanitizeMetadataValue(%q) = %q, want %q", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRedactedAnnotationsKeepsTimestampsAndStripsCredentials(t *testing.T) {
 	t.Parallel()
 

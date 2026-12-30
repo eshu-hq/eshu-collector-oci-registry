@@ -94,7 +94,7 @@ func (h Handler) logCursorDecision(ctx context.Context, decision scopecursor.Dec
 		h.Logger.LogAttrs(ctx, slog.LevelInfo, "OCI registry scope cursor decision", attrs...)
 		return
 	}
-	writeLegacyCursorDecision(h.Log, decision, reason)
+	writeLegacyCursorDecision(ctx, h.Log, decision, reason)
 }
 
 func (h Handler) logTelemetryWarn(ctx context.Context, reason string, encodedBytes, maxBytes int) {

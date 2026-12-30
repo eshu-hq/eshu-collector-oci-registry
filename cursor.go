@@ -4,10 +4,12 @@
 package collector
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"maps"
 	"net/url"
 	"slices"
@@ -181,7 +183,7 @@ func withoutUserinfo(raw string) string {
 func applyHostCursor(result sdk.Result, cursor hostCursor, configFingerprint string, now time.Time, log io.Writer) (sdk.Result, *scopecursor.Update) {
 	decided, update, decision, reason := decideHostCursor(result, cursor, configFingerprint, now)
 	if decision != "" {
-		writeLegacyCursorDecision(log, decision, reason)
+		writeLegacyCursorDecision(context.Background(), log, decision, reason)
 	}
 	return decided, update
 }
@@ -220,7 +222,7 @@ func decideHostCursor(result sdk.Result, cursor hostCursor, configFingerprint st
 	}, decision, reason
 }
 
-func writeLegacyCursorDecision(w io.Writer, decision scopecursor.Decision, reason string) {
+func writeLegacyCursorDecision(ctx context.Context, w io.Writer, decision scopecursor.Decision, reason string) {
 	if w == nil {
 		return
 	}
@@ -231,7 +233,7 @@ func writeLegacyCursorDecision(w io.Writer, decision scopecursor.Decision, reaso
 		closedReason == scopecursor.InvalidReasonBoundsExceeded ||
 		closedReason == scopecursor.InvalidReasonInvalidTime ||
 		closedReason == scopecursor.InvalidReasonInvalidMetadata {
-		scopecursor.LogDecision(w, decision, closedReason)
+		scopecursor.LogDecisionContext(ctx, slog.New(slog.NewJSONHandler(w, nil)), decision, closedReason)
 		return
 	}
 	record := struct {

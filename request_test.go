@@ -71,3 +71,20 @@ func TestParseRequestRejectsMalformedInput(t *testing.T) {
 		}
 	}
 }
+
+// TestParseRequestNeverEchoesUnknownField proves the stdin boundary never
+// repeats an attacker-controlled field name: an unknown-field canary
+// classifies to the fixed "unknown field" reason without echoing the key.
+func TestParseRequestNeverEchoesUnknownField(t *testing.T) {
+	t.Parallel()
+
+	const canary = "SECRET-ATTACKER"
+	input := `{"protocol_version":"` + sdk.ProtocolVersionV1Alpha1 + `","claim":{},"contract":{},"` + canary + `":1}`
+	_, err := ParseRequest(strings.NewReader(input))
+	if err == nil {
+		t.Fatal("ParseRequest() error = nil, want the unknown-field rejection")
+	}
+	if !strings.Contains(err.Error(), "unknown field") || strings.Contains(err.Error(), canary) {
+		t.Fatalf("ParseRequest() error = %v, want \"unknown field\" without the canary", err)
+	}
+}

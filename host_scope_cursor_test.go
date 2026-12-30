@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -171,9 +172,17 @@ func TestHandleToleratesNullHostScopeCursorWithoutLogging(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("output differs from the no-cursor run\n got: %s\nwant: %s", got, want)
 	}
-	if log != wantLog {
+	// The scope_cursor line carries a wall-clock timestamp, so runs are
+	// compared with it normalized away; everything else must match exactly.
+	if normalizeLogTime(log) != normalizeLogTime(wantLog) {
 		t.Fatalf("log = %q, want the no-cursor log %q", log, wantLog)
 	}
+}
+
+// normalizeLogTime strips the slog wall-clock timestamp from captured log
+// lines so two runs are comparable field for field.
+func normalizeLogTime(log string) string {
+	return regexp.MustCompile(`"time":"[^"]*",?`).ReplaceAllString(log, "")
 }
 
 // TestHandleToleratesHostScopeCursorWithTargetsEnvelope covers the

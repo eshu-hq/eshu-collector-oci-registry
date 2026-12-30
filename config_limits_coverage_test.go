@@ -4,6 +4,8 @@
 package collector
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -308,14 +310,19 @@ func TestDecodeTargetsRejectsNilAndUnmarshalable(t *testing.T) {
 }
 
 // TestDecodeReasonKeepsFailuresBounded proves every reason branch stays free
-// of operator values: type errors name only the field, flexible vocabulary
-// errors pass through verbatim, and anything else is malformed JSON.
+// of operator values: generic type errors name no field (fail closed), the
+// bounded limits decoder names only fixed-vocabulary budget bounds, and
+// anything else is malformed JSON.
 func TestDecodeReasonKeepsFailuresBounded(t *testing.T) {
 	t.Parallel()
 
 	if _, _, err := decodeTargets(map[string]any{"targets": "nope"}); err == nil ||
-		!strings.Contains(err.Error(), "field targets has the wrong type") {
-		t.Fatalf("decodeTargets() error = %v, want the bounded type error", err)
+		!strings.Contains(err.Error(), "field has the wrong type") {
+		t.Fatalf("decodeTargets() error = %v, want the fail-closed type error", err)
+	}
+	if _, _, err := decodeTargets(map[string]any{"targets": "nope"}); err != nil &&
+		strings.Contains(err.Error(), "targets has the wrong") {
+		t.Fatalf("decodeTargets() error = %v, want no echoed field name", err)
 	}
 	if _, err := decodeTopLevelLimits(map[string]any{"max_records_per_claim": "lots"}); err == nil ||
 		!strings.Contains(err.Error(), "field max_records_per_claim has the wrong type") {
@@ -332,6 +339,39 @@ func TestDecodeReasonKeepsFailuresBounded(t *testing.T) {
 	}
 	if _, err := fencingToken("abc"); err == nil {
 		t.Fatal("fencingToken() error = nil, want an error")
+	}
+}
+
+// TestDecodeReasonNeverEchoesAttackerFieldNames proves the fail-closed
+// decoder never repeats an attacker-controlled field name or map key: an
+// unknown-field canary and a mistyped map-key canary both classify to a
+// fixed reason string that contains neither.
+func TestDecodeReasonNeverEchoesAttackerFieldNames(t *testing.T) {
+	t.Parallel()
+
+	const canary = "SECRET-ATTACKER"
+
+	decoder := json.NewDecoder(bytes.NewReader([]byte(`{"known":1,"` + canary + `":2}`)))
+	decoder.DisallowUnknownFields()
+	var known struct {
+		Known int `json:"known"`
+	}
+	if err := decoder.Decode(&known); err == nil {
+		t.Fatal("Decode() error = nil, want the unknown-field rejection")
+	} else if got := decodeReason(err); got != "unknown field" || strings.Contains(got, canary) {
+		t.Fatalf("decodeReason(unknown field) = %q, want \"unknown field\" without the canary", got)
+	}
+
+	var keyed map[string]int
+	if err := json.Unmarshal([]byte(`{"`+canary+`":"nope"}`), &keyed); err == nil {
+		t.Fatal("Unmarshal() error = nil, want the map-key type rejection")
+	} else if got := decodeReason(err); got != "field has the wrong type" || strings.Contains(got, canary) {
+		t.Fatalf("decodeReason(map key type) = %q, want \"field has the wrong type\" without the canary", got)
+	}
+
+	if _, _, err := decodeTargets(map[string]any{"targets": []any{}, canary: true}); err == nil ||
+		!strings.Contains(err.Error(), "unknown field") || strings.Contains(err.Error(), canary) {
+		t.Fatalf("decodeTargets() error = %v, want \"unknown field\" without the canary", err)
 	}
 }
 
