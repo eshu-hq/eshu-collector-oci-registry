@@ -11,12 +11,13 @@ import (
 	"unicode"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
 const (
 	defaultTagLimit        = 20
-	maxTagLimit            = 100
+	maxTagLimit            = distribution.MaxTagListLimit
 	defaultRepositoryLimit = 500
 	maxRepositoryLimit     = 2000
 	defaultPollInterval    = 5 * time.Minute

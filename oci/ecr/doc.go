@@ -17,7 +17,9 @@
 // NewManifestDigestClient wraps a private ECR Distribution client so
 // GetManifest canonicalizes content-addressed SHA-256 manifest and index
 // digests locally when private Amazon ECR omits Docker-Content-Digest, while
-// enforcing fail-closed digest integrity checks with no extra AWS IAM
-// permissions beyond ecr:GetAuthorizationToken (and optional
-// ecr:DescribeRepositories).
+// enforcing fail-closed digest integrity checks. WithDescribeImages enables
+// recency-ordered tag listing via ecr:DescribeImages (ImagePushedAt descending)
+// when the bounded Distribution /v2/<repo>/tags/list response truncates
+// (Complete=false), falling back to the bounded Distribution tag list with
+// FallbackReason on AccessDeniedException.
 package ecr

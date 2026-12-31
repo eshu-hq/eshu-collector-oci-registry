@@ -19,7 +19,9 @@ import (
 )
 
 const (
-	maxTagListLimit      = 100
+	// MaxTagListLimit is the maximum number of tags a collector target may request
+	// per repository across both OCI Distribution and ECR tag listing.
+	MaxTagListLimit      = 100
 	maxTagListPages      = 32
 	maxTagListPageBytes  = 64 << 10
 	maxTagListTotalBytes = 1 << 20
@@ -28,18 +30,20 @@ const (
 // TagListResponse contains the bounded unique tags observed for a repository.
 // Complete is false when the registry advertised another page, returned more
 // than the requested limit, or supplied an unsafe or non-progressing
-// continuation.
+// continuation. FallbackReason, when non-empty, explains why a degraded tag
+// ordering path was used (for example, ecr:DescribeImages access denied).
 type TagListResponse struct {
-	Tags     []string
-	Complete bool
+	Tags           []string
+	Complete       bool
+	FallbackReason string
 }
 
 // ListTags returns at most limit+1 unique registry-reported tags for one
 // repository and follows safe OCI rel=next links while the result stays below
 // the caller's limit.
 func (c *Client) ListTags(ctx context.Context, repository string, limit int) (TagListResponse, error) {
-	if limit <= 0 || limit > maxTagListLimit {
-		return TagListResponse{}, fmt.Errorf("OCI tag list limit must be between 1 and %d", maxTagListLimit)
+	if limit <= 0 || limit > MaxTagListLimit {
+		return TagListResponse{}, fmt.Errorf("OCI tag list limit must be between 1 and %d", MaxTagListLimit)
 	}
 	endpoint := "/v2/" + repositoryPath(repository) + "/tags/list"
 	requestURL := c.resolve(endpoint)

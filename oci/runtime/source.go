@@ -130,7 +130,7 @@ func (s *Source) scanTarget(ctx context.Context, config Config, target TargetCon
 	if err := client.Ping(ctx); err != nil {
 		return ScanResult{}, fmt.Errorf("ping OCI registry: %w", err)
 	}
-	tags, tagListTruncated, err := s.listReferences(ctx, client, target)
+	tags, tagListTruncated, tagListFallbackReason, err := s.listReferences(ctx, client, target)
 	if err != nil {
 		return ScanResult{}, err
 	}
@@ -151,7 +151,7 @@ func (s *Source) scanTarget(ctx context.Context, config Config, target TargetCon
 			generation.ID,
 			observedAt,
 			oci.WarningTagListTruncated,
-			"repository tag list exceeded the configured bounded collection window",
+			tagListTruncationWarningMessage(tagListFallbackReason),
 			"",
 		)
 		if warningErr != nil {

@@ -175,7 +175,7 @@ func (f providerFactory) discoverECRRepositories(ctx context.Context, target run
 	if err != nil {
 		return runtime.RepositoryDiscovery{}, err
 	}
-	client, err := wrapECRClient(host, target, distClient)
+	client, err := wrapECRClient(host, target, distClient, ecrClient)
 	if err != nil {
 		return runtime.RepositoryDiscovery{}, err
 	}
@@ -191,7 +191,8 @@ func newECRDistributionClient(ctx context.Context, target runtime.TargetConfig, 
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := ecr.GetDistributionCredentials(ctx, awsecr.NewFromConfig(cfg))
+	ecrClient := awsecr.NewFromConfig(cfg)
+	credentials, err := ecr.GetDistributionCredentials(ctx, ecrClient)
 	if err != nil {
 		return nil, err
 	}
@@ -200,13 +201,14 @@ func newECRDistributionClient(ctx context.Context, target runtime.TargetConfig, 
 	if err != nil {
 		return nil, err
 	}
-	return wrapECRClient(host, target, distClient)
+	return wrapECRClient(host, target, distClient, ecrClient)
 }
 
 func wrapECRClient(
 	host string,
 	target runtime.TargetConfig,
 	distClient *distribution.Client,
+	ecrClient ecr.DescribeImagesAPI,
 ) (runtime.RegistryClient, error) {
 	id, ok := ecr.PrivateRegistryAccountID(host)
 	if !ok {
@@ -215,7 +217,11 @@ func wrapECRClient(
 	if explicit := strings.TrimSpace(target.RegistryID); explicit != "" && explicit != id {
 		return nil, fmt.Errorf("registry_id does not match ecr registry host account")
 	}
-	return ecr.NewManifestDigestClient(distClient)
+	client, err := ecr.NewManifestDigestClient(distClient)
+	if err != nil {
+		return nil, err
+	}
+	return client.WithDescribeImages(ecrClient, id), nil
 }
 
 func loadECRAWSConfig(ctx context.Context, target runtime.TargetConfig) (awsv2.Config, error) {
