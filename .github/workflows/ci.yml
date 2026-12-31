@@ -18,7 +18,7 @@
 #   dorny/paths-filter v4                ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
 # Reusable pin (peeled commit SHA with version comment, never a mutable
 # tag; re-pin deliberately after reviewing the upstream diff):
-#   eshu-hq/.github go-collector-ci v3    84ec542767d3c917279e78f09f7a8b15092ce055
+#   eshu-hq/.github go-collector-ci v3    343f038577d14aee2ea588ee4b85827cc0467a9c
 
 
 name: ci
@@ -85,11 +85,8 @@ jobs:
               # grant.example.json via grant_test.go:37,
               # config.example.yaml via config_test.go:106
               # (os.ReadFile config.example.yaml).
-              # There is no testdata/ directory in this repo. JSON or YAML
-              # added under a future testdata/ hits '**/*.json' here and
-              # runs test only; anything else unclassified (a Makefile, a
-              # future testdata/*.go.txt golden) falls into misc and runs
-              # the full Go lanes (fail closed).
+              # testdata/** holds committed producer-fixture conformance data.
+              - 'testdata/**'
               - '**/*.json'
               - 'manifest.yaml'
               - 'grant.example.json'
@@ -122,6 +119,7 @@ jobs:
               - '!go.mod'
               - '!go.sum'
               - '!.golangci.yml'
+              - '!testdata/**'
               - '!**/*.json'
               - '!manifest.yaml'
               - '!grant.example.json'
@@ -137,7 +135,7 @@ jobs:
     # (A `uses` job cannot carry timeout-minutes; the called lanes carry
     # their own.) No secrets pass down: the reusable needs none.
     needs: [changes]
-    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@84ec542767d3c917279e78f09f7a8b15092ce055 # v3
+    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@343f038577d14aee2ea588ee4b85827cc0467a9c # v3
     with:
       module: eshu-collector-oci-registry
       working-directory: .
@@ -146,6 +144,8 @@ jobs:
       golangci-lint-version: v2.13.0
       run-lint: ${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}
       run-test: ${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.shell == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}
+      run-conformance: ${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.deps == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}
+      conformance-command: 'go test ./... -run TestProducerFixtureConformance -count=1'
       run-race: ${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}
       run-shell: ${{ github.event_name != 'pull_request' || needs.changes.outputs.shell == 'true' }}
       run-image: ${{ github.event_name != 'pull_request' || needs.changes.outputs.image == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' }}
