@@ -19,6 +19,7 @@
 // digests locally when private Amazon ECR omits Docker-Content-Digest, while
 // enforcing fail-closed digest integrity checks. WithDescribeImages enables
 // recency-ordered tag listing via ecr:DescribeImages (ImagePushedAt descending)
-// so bounded tag_limit caps prioritize recently pushed images instead of
-// arbitrary /v2/<repo>/tags/list lexicographical order.
+// when the bounded Distribution /v2/<repo>/tags/list response truncates
+// (Complete=false), falling back to the bounded Distribution tag list with
+// FallbackReason on AccessDeniedException.
 package ecr

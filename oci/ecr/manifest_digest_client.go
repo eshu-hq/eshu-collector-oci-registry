@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -67,18 +68,36 @@ func (c *ManifestDigestClient) Ping(ctx context.Context) error {
 	return c.base.Ping(ctx)
 }
 
-// ListTags returns up to limit unique tags for repository. When a private ECR
-// DescribeImagesAPI is configured, it uses ECR DescribeImages ordered by
-// ImagePushedAt descending so recent deployments survive tight tag limits;
-// otherwise it delegates to the underlying OCI Distribution client.
+// ListTags returns up to limit unique tags for repository. It queries the
+// bounded OCI Distribution /v2/<repo>/tags/list?n=limit+1 endpoint first so
+// small repositories (Complete=true) incur zero ECR control-plane calls. Only
+// when the repository exceeds limit (Complete=false) and a DescribeImagesAPI is
+// configured does it escalate to ECR DescribeImages ordered by ImagePushedAt
+// descending so recent deployments survive tight tag limits. If
+// ecr:DescribeImages is denied by a least-privilege IAM policy, it falls back
+// to the bounded Distribution tag list with FallbackReason set so the runtime
+// records a visible tag_list_truncated warning rather than failing the claim.
 func (c *ManifestDigestClient) ListTags(ctx context.Context, repository string, limit int) (distribution.TagListResponse, error) {
 	if c == nil || c.base == nil {
 		return distribution.TagListResponse{}, fmt.Errorf("ecr manifest digest client is not initialized")
 	}
-	if c.describeImages != nil {
-		return ListRecentTags(ctx, c.describeImages, c.registryID, repository, limit)
+	resp, err := c.base.ListTags(ctx, repository, limit)
+	if err != nil {
+		return distribution.TagListResponse{}, err
 	}
-	return c.base.ListTags(ctx, repository, limit)
+	if resp.Complete || c.describeImages == nil {
+		return resp, nil
+	}
+	recent, err := ListRecentTags(ctx, c.describeImages, c.registryID, repository, limit)
+	if err != nil {
+		var failure regfail.RegistryFailure
+		if errors.As(err, &failure) && failure.Class == regfail.RegistryFailureAuthDenied {
+			resp.FallbackReason = "ecr:DescribeImages access denied; fell back to lexicographic distribution tag list"
+			return resp, nil
+		}
+		return distribution.TagListResponse{}, err
+	}
+	return recent, nil
 }
 
 // GetBlob delegates to the underlying OCI Distribution client.

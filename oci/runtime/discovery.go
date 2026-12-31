@@ -253,7 +253,7 @@ func (s *Source) scanDiscoveredRepository(
 		}
 	}
 
-	tags, tagListTruncated, err := s.listReferences(ctx, client, repoTarget)
+	tags, tagListTruncated, tagListFallbackReason, err := s.listReferences(ctx, client, repoTarget)
 	if err != nil {
 		return repoScanResult{}, err
 	}
@@ -268,7 +268,7 @@ func (s *Source) scanDiscoveredRepository(
 			generationID,
 			observedAt,
 			oci.WarningTagListTruncated,
-			"repository tag list exceeded the configured bounded collection window",
+			tagListTruncationWarningMessage(tagListFallbackReason),
 			"",
 		)
 		if warningErr != nil {

@@ -148,8 +148,6 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 		switch r.Header.Get("X-Amz-Target") {
 		case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
 			_, _ = w.Write([]byte(ecrSuccessBody(t)))
-		case "AmazonEC2ContainerRegistry_V20150921.DescribeImages":
-			_, _ = w.Write([]byte(`{"imageDetails":[{"imageTags":["v1-oci-single"],"imagePushedAt":1700000001},{"imageTags":["v2-docker-single"],"imagePushedAt":1700000002},{"imageTags":["v3-oci-index"],"imagePushedAt":1700000003},{"imageTags":["v4-docker-list"],"imagePushedAt":1700000004}]}`))
 		default:
 			t.Errorf("unexpected X-Amz-Target %q", r.Header.Get("X-Amz-Target"))
 			w.WriteHeader(http.StatusBadRequest)

@@ -68,7 +68,9 @@ Retryable:
 
 There's also `partial` to watch for, which isn't a failure at all:
 the registry hid the Referrers API, the tag list outgrew the bounded
-window, multi-repository discovery (account-wide ECR or org-wide
+window (`tag_limit`, the bounded private-ECR `DescribeImages` 16-page
+cap, or an `ecr:DescribeImages` access-denied fallback to
+lexicographic order), multi-repository discovery (account-wide ECR or org-wide
 GHCR) hit the repository limit (`repository_list_truncated`), or a
 tag or multi-arch child manifest couldn't be read
 (`missing_manifest_digest`), and all four show up as

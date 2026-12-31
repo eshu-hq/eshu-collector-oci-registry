@@ -19,6 +19,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci/distribution"
 )
 
 type fakeDescribeImagesClient struct {
@@ -218,7 +219,7 @@ func TestListRecentTagsValidationAndErrorClassification(t *testing.T) {
 	if _, err := ListRecentTags(context.Background(), stub, "", "team/api", 0); err == nil {
 		t.Fatal("limit=0 error = nil, want error")
 	}
-	if _, err := ListRecentTags(context.Background(), stub, "", "team/api", maxRecentTagLimit+1); err == nil {
+	if _, err := ListRecentTags(context.Background(), stub, "", "team/api", distribution.MaxTagListLimit+1); err == nil {
 		t.Fatal("limit>max error = nil, want error")
 	}
 
@@ -253,11 +254,12 @@ func TestManifestDigestClientListTagsUsesDescribeImagesWhenWired(t *testing.T) {
 		t.Fatalf("nil.WithDescribeImages() = %v, want nil", got)
 	}
 
-	distCalled := false
+	distTags := []string{"alpha", "beta"}
+	distCalls := 0
 	base := newTestDistributionClient(t, func(w http.ResponseWriter, r *http.Request) {
-		distCalled = true
+		distCalls++
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"team/api","tags":["alpha","beta"]}`))
+		_, _ = w.Write([]byte(`{"name":"team/api","tags":["` + strings.Join(distTags, `","`) + `"]}`))
 	})
 	client, err := NewManifestDigestClient(base)
 	if err != nil {
@@ -269,16 +271,18 @@ func TestManifestDigestClientListTagsUsesDescribeImagesWhenWired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTags(fallback) error = %v", err)
 	}
-	if !distCalled || !slices.Equal(resp.Tags, []string{"alpha", "beta"}) {
-		t.Fatalf("fallback ListTags = %+v (distCalled=%v), want [alpha beta]", resp, distCalled)
+	if distCalls != 1 || !resp.Complete || !slices.Equal(resp.Tags, []string{"alpha", "beta"}) {
+		t.Fatalf("fallback ListTags = %+v (distCalls=%d), want [alpha beta] Complete=true", resp, distCalls)
 	}
 
-	// With DescribeImages wired, uses DescribeImages recency ordering without hitting /tags/list.
-	distCalled = false
+	// With DescribeImages wired, a small repo (Complete=true from /tags/list)
+	// stays on the cheap data-plane path and makes zero DescribeImages calls.
+	describeCalls := 0
 	newer := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	older := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	client.WithDescribeImages(&fakeDescribeImagesClient{
 		fn: func(context.Context, *ecr.DescribeImagesInput) (*ecr.DescribeImagesOutput, error) {
+			describeCalls++
 			return &ecr.DescribeImagesOutput{
 				ImageDetails: []types.ImageDetail{
 					{ImageTags: []string{"0.0.1"}, ImagePushedAt: awsv2.Time(older)},
@@ -287,14 +291,46 @@ func TestManifestDigestClientListTagsUsesDescribeImagesWhenWired(t *testing.T) {
 			}, nil
 		},
 	}, "123456789012")
+	resp, err = client.ListTags(context.Background(), "team/api", 5)
+	if err != nil {
+		t.Fatalf("ListTags(small repo) error = %v", err)
+	}
+	if describeCalls != 0 || !resp.Complete || !slices.Equal(resp.Tags, []string{"alpha", "beta"}) {
+		t.Fatalf("small repo ListTags = %+v (describeCalls=%d), want [alpha beta] Complete=true and 0 DescribeImages calls", resp, describeCalls)
+	}
+
+	// When /tags/list truncates (len(tags) > limit -> Complete=false), escalate
+	// to DescribeImages for recency-ordered selection.
 	resp, err = client.ListTags(context.Background(), "team/api", 1)
 	if err != nil {
-		t.Fatalf("ListTags(describeImages) error = %v", err)
+		t.Fatalf("ListTags(truncated) error = %v", err)
 	}
-	if distCalled {
-		t.Fatal("ListTags(describeImages) unexpectedly called Distribution /tags/list")
+	if describeCalls != 1 || resp.Complete || !slices.Equal(resp.Tags, []string{"v2.9.0"}) {
+		t.Fatalf("truncated ListTags = %+v (describeCalls=%d), want [v2.9.0] Complete=false and 1 DescribeImages call", resp, describeCalls)
 	}
-	if resp.Complete || !slices.Equal(resp.Tags, []string{"v2.9.0"}) {
-		t.Fatalf("describeImages ListTags = %+v, want [v2.9.0] Complete=false", resp)
+
+	// When DescribeImages returns AccessDeniedException on a truncated repo,
+	// degrade to the bounded Distribution tag list with FallbackReason set.
+	client.WithDescribeImages(&fakeDescribeImagesClient{
+		fn: func(context.Context, *ecr.DescribeImagesInput) (*ecr.DescribeImagesOutput, error) {
+			return nil, &smithy.GenericAPIError{Code: "AccessDeniedException", Message: "denied", Fault: smithy.FaultClient}
+		},
+	}, "123456789012")
+	resp, err = client.ListTags(context.Background(), "team/api", 1)
+	if err != nil {
+		t.Fatalf("ListTags(access denied fallback) error = %v", err)
+	}
+	if resp.Complete || !slices.Equal(resp.Tags, []string{"alpha", "beta"}) || !strings.Contains(resp.FallbackReason, "ecr:DescribeImages") {
+		t.Fatalf("access denied fallback = %+v, want [alpha beta] Complete=false with ecr:DescribeImages FallbackReason", resp)
+	}
+
+	// Transient/throttling errors from DescribeImages still fail closed.
+	client.WithDescribeImages(&fakeDescribeImagesClient{
+		fn: func(context.Context, *ecr.DescribeImagesInput) (*ecr.DescribeImagesOutput, error) {
+			return nil, &smithy.GenericAPIError{Code: "ThrottlingException", Message: "slow down", Fault: smithy.FaultServer}
+		},
+	}, "123456789012")
+	if _, err := client.ListTags(context.Background(), "team/api", 1); err == nil {
+		t.Fatal("ListTags(throttled) error = nil, want fail-closed error")
 	}
 }

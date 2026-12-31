@@ -9,7 +9,11 @@ the host passes through. The full class tables are in
 If everything comes back `registry_auth_denied`, check that the
 `*_env` names in your config actually resolve in the worker, and for
 ECR check the worker's AWS credentials, since those are minted per
-claim. `registry_not_found` with a repository you're sure exists
+claim. For private ECR repositories exceeding `tag_limit`, a
+`tag_list_truncated` warning noting `ecr:DescribeImages` access denied
+means the role lacks `ecr:DescribeImages` so the collector fell back to
+lexicographic `/v2/<repo>/tags/list` order; grant `ecr:DescribeImages`
+for recency-ordered selection. `registry_not_found` with a repository you're sure exists
 usually means the `registry` and `repository` pair doesn't describe
 the same repository the claim scope names. Repeated
 `claim_deadline_exceeded` on a tag-heavy repository is a lease or

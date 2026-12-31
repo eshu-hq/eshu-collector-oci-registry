@@ -21,7 +21,6 @@ import (
 const (
 	maxDescribeImagesPageSize = 1000
 	maxDescribeImagesPages    = 16
-	maxRecentTagLimit         = 100
 )
 
 // DescribeImagesAPI is the narrow Amazon ECR API used to enumerate tagged
@@ -59,8 +58,8 @@ func ListRecentTags(
 	if repository == "" {
 		return distribution.TagListResponse{}, fmt.Errorf("ecr repository is required")
 	}
-	if limit <= 0 || limit > maxRecentTagLimit {
-		return distribution.TagListResponse{}, fmt.Errorf("OCI tag list limit must be between 1 and %d", maxRecentTagLimit)
+	if limit <= 0 || limit > distribution.MaxTagListLimit {
+		return distribution.TagListResponse{}, fmt.Errorf("OCI tag list limit must be between 1 and %d", distribution.MaxTagListLimit)
 	}
 
 	registryID = strings.TrimSpace(registryID)
