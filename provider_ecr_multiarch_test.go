@@ -91,7 +91,7 @@ func TestProviderFactoryAndRuntimeSourceECRSingleAndMultiArch(t *testing.T) {
 	ociSingleBody, ociSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest1, layerDigest1)
 	dockerSingleBody, dockerSingleDigest := marshaledManifestWithMediaType(t, oci.MediaTypeDockerImageManifest, cfgDigest2, layerDigest2)
 	// The index and the manifest list share two real, content-addressed
-	// platform children, which the runtime fetches by digest (#49).
+	// platform children, which the runtime fetches by digest.
 	amd64Body, amd64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest2, layerDigest1)
 	arm64Body, arm64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgDigest1, layerDigest2)
 	ociIndexBody, ociIndexDigest := marshaledIndexWithMediaType(t, oci.MediaTypeOCIImageIndex, oci.MediaTypeOCIImageManifest, amd64Digest, arm64Digest)

@@ -1,16 +1,14 @@
 # eshu-collector-oci-registry
 
-In a nutshell: this collector reads one container-image repository
-from an OCI registry and hands Eshu a checked summary of its tags and
-image files. Eshu is the core system, and a collector is a small
-helper that reads one outside system and turns what it finds into
-facts (small, typed records). OCI is the open standard most container
-registries speak, so Docker Hub, GHCR, ECR, and friends all work the
-same basic way here. In Eshu's context graph and supply-chain pipeline,
-these facts link container image digests, tags, referrers, and OCI
-provenance annotations back to source repositories and forward to
-running workloads. This collector only reads. It never pushes,
-deletes, or changes an image.
+This collector reads container-image metadata from an OCI registry and
+returns typed facts to Eshu. It speaks the standard OCI Distribution
+protocol across Docker Hub, GitHub Container Registry (GHCR), Amazon
+ECR, Azure Container Registry (ACR), Google Artifact Registry (GAR),
+Harbor, and JFrog Artifactory. In Eshu's context graph and supply-chain
+pipeline, these facts link container image digests, tags, referrers,
+and OCI provenance annotations back to source repositories and forward
+to running workloads. This collector is strictly read-only: it never
+pushes, deletes, or modifies an image.
 
 ```mermaid
 flowchart LR
@@ -21,24 +19,61 @@ Text version: one OCI registry repository, then this collector, then
 the Eshu host process (it checks and stores the result), then Eshu
 core. The collector never talks to Eshu's database directly.
 
-## Good fit, bad fit
+## Scope and limitations
 
-It's a good fit when Eshu needs to know which tags, images, and
-attached files exist in one registry repository, refreshed on a
-schedule Eshu controls.
+Use this collector when Eshu needs scheduled, read-only visibility into
+the tags, manifests, multi-arch indexes, descriptors, referrers, and
+provenance annotations of configured OCI registry repositories.
 
-It's a bad fit for publishing or deleting images, scanning image
-contents layer by layer, or browsing a registry in general. You get
-registry metadata for the repositories you set up, and that's the
-whole job.
+It does not push or delete images, scan container layer filesystems, or
+perform arbitrary ad-hoc registry browsing outside configured targets.
 
 ## How Eshu runs it
 
-Eshu's component host starts the program for one claim (one job) at a time.
-It sends one bounded `collector-sdk/v1alpha1` request on stdin and
-reads one result from stdout: `collector --sdk-stdio`.
-The collector gets no database, graph, queue, or lease handle.
-The host checks the result and owns claims and commits.
+Eshu's component host starts the program for one claim at a time. It
+sends one bounded `collector-sdk/v1alpha1` JSON request on stdin and
+reads one result from stdout (`collector --sdk-stdio`). The collector
+has no direct database, graph, queue, or lease handle; the host
+validates the result and owns claims and commits.
+
+### Local quickstart and CLI modes
+
+Run one claim locally over stdio by piping a `collector-sdk/v1alpha1`
+JSON request into stdin:
+
+```sh
+go run ./cmd/collector-oci-registry --sdk-stdio < request.json
+```
+
+Install the binary (`0755`) and embedded `manifest.yaml` (`0644`) into
+a component directory using the `seed` subcommand:
+
+```sh
+go run ./cmd/collector-oci-registry seed \
+  --dest /path/to/component \
+  [--image-ref ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:<64-hex>]
+```
+
+- `--dest DIR` (required): target directory for `collector` and
+  `manifest.yaml`.
+- `--image-ref REF@sha256:DIGEST` (optional): digest-pinned deployed
+  image reference stamped into `manifest.yaml`; overrides
+  `COLLECTOR_IMAGE_REF` when set.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `COLLECTOR_IMAGE_REF` | Fallback digest-pinned image reference used by `seed` when `--image-ref` is omitted |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional credential-free OTLP endpoint (HTTP/HTTPS URL or `host:port`) for trace export |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | OTLP transport protocol: `grpc` (default), `http/protobuf`, or `http` |
+| `OTEL_EXPORTER_OTLP_INSECURE` | Set `true` to allow plaintext OTLP export |
+| `TRACEPARENT`, `TRACESTATE` | Fallback W3C Trace Context headers used when `request.trace_context` is absent |
+
+Registry credentials are never read from static config files; instead,
+target config names process environment variables via `username_env`,
+`password_env`, or `bearer_token_env` (and standard AWS credential
+variables or `aws_profile` for ECR).
 
 ## Required permissions and least-privilege token scopes
 
@@ -97,22 +132,24 @@ for exact environment-variable rules and token-realm boundaries.
   nothing in this tree references it outside this list.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
-version: `github.com/eshu-hq/eshu-sdk/collector v0.6.0`,
+version: `github.com/eshu-hq/eshu-sdk/collector v0.6.1-0.20261231031356-9fb3a9305f32`,
 `github.com/eshu-hq/eshu-sdk/otel v0.1.0`,
 `github.com/eshu-hq/eshu-sdk/runtimecontract v0.5.0`, and
-`github.com/eshu-hq/eshu-sdk/factschema v0.2.0`, on Go `1.26.12`.
+`github.com/eshu-hq/eshu-sdk/factschema v0.4.0`, on Go `1.26.12`.
 
 ## Development
 
 Run `make ci` before you push; it's lint, tests, and the race suite,
-same as CI.
+same as CI. Run `go test -v -count=1 -run TestProducerFixtureConformance ./...`
+to verify the committed producer fixture and digest pin against live
+loopback collection.
 
 ## Contributing, security, and license
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the details, including a plea
-not to weaken the parity, hostile-input, or boundary tests to land a
-change. Please report a suspected vulnerability or credential leak
-privately through
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the local check workflow and
+test-contract requirements (parity, hostile-input, and boundary tests
+must remain intact). Please report a suspected vulnerability or
+credential leak privately through
 [GitHub Private Vulnerability Reporting](https://github.com/eshu-hq/eshu/security/advisories/new)
 instead of opening a public issue; see the organization
 [security policy](https://github.com/eshu-hq/.github/blob/main/SECURITY.md)

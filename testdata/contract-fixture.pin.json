@@ -1,0 +1,15 @@
+{
+  "schema_version": "eshu.collector.producer_fixture_pin.v1",
+  "fixture_path": "testdata/contract-fixture.json",
+  "sha256": "1207bd039368c8393051b0de93717835696d6d8b86998c57494de8139d1f7a3f",
+  "fact_count": 10,
+  "fact_kinds": [
+    "oci_registry.image_descriptor",
+    "oci_registry.image_index",
+    "oci_registry.image_manifest",
+    "oci_registry.image_referrer",
+    "oci_registry.image_tag_observation",
+    "oci_registry.repository",
+    "oci_registry.warning"
+  ]
+}

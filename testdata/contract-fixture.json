@@ -1,0 +1,432 @@
+{
+  "claim": {
+    "attempt": 1,
+    "collector_kind": "oci_registry",
+    "component_id": "dev.eshu.collector.oci-registry",
+    "config_handle": "component-config:oci-registry-conformance",
+    "deadline": "2026-06-19T13:00:00Z",
+    "fencing_token": "11",
+    "generation_id": "canonical-generation-9d781374e2fda673",
+    "instance_id": "oci-conformance-test",
+    "scope": {
+      "id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+      "kind": "container_registry_repository"
+    },
+    "source_run_id": "run-conformance-1",
+    "source_system": "oci_registry",
+    "work_item_id": "work-conformance-1"
+  },
+  "facts": [
+    {
+      "kind": "oci_registry.image_descriptor",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": null,
+        "artifact_type": "",
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe"
+        ],
+        "descriptor_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+        "digest": "sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+        "media_type": "application/vnd.oci.image.config.v1+json",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 280
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe"
+    },
+    {
+      "kind": "oci_registry.image_descriptor",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": null,
+        "artifact_type": "",
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "descriptor_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 1024
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "kind": "oci_registry.image_index",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": {
+          "org.opencontainers.image.source": "https://git.example.test/example/app"
+        },
+        "artifact_type": "",
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b"
+        ],
+        "descriptor_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "digest": "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "manifests": [
+          {
+            "annotations": null,
+            "artifact_type": "",
+            "digest": "sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+            "media_type": "application/vnd.oci.image.manifest.v1+json",
+            "platform": {
+              "architecture": "amd64",
+              "os": "linux"
+            },
+            "size_bytes": 461
+          }
+        ],
+        "media_type": "application/vnd.oci.image.index.v1+json",
+        "platform_manifests": [
+          {
+            "architecture": "amd64",
+            "config_digest": "sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+            "created": "2026-06-19T00:00:00Z",
+            "digest": "sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+            "media_type": "application/vnd.oci.image.manifest.v1+json",
+            "os": "linux",
+            "source_repository": "https://git.example.test/example/app",
+            "source_revision": "0123456789abcdef0123456789abcdef01234567"
+          }
+        ],
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 372,
+        "source_repository": "https://git.example.test/example/app"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b"
+    },
+    {
+      "kind": "oci_registry.image_manifest",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": {
+          "org.opencontainers.image.version": "1.0.0"
+        },
+        "architecture": "amd64",
+        "artifact_type": "",
+        "collector_instance_id": "oci-conformance-test",
+        "config": {
+          "artifact_type": "",
+          "digest": "sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+          "media_type": "application/vnd.oci.image.config.v1+json",
+          "size_bytes": 280
+        },
+        "config_labels": {
+          "org.opencontainers.image.revision": "0123456789abcdef0123456789abcdef01234567",
+          "org.opencontainers.image.source": "https://git.example.test/example/app"
+        },
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd"
+        ],
+        "created": "2026-06-19T00:00:00Z",
+        "descriptor_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+        "digest": "sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+        "layers": [
+          {
+            "artifact_type": "",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size_bytes": 1024
+          }
+        ],
+        "media_type": "application/vnd.oci.image.manifest.v1+json",
+        "os": "linux",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 461,
+        "source_repository": "https://git.example.test/example/app",
+        "source_revision": "0123456789abcdef0123456789abcdef01234567",
+        "source_tag": ""
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:21613e0bbdd164cf701352a40ab9024d9f72fb8ce68521250dbf7c60e976f7fd"
+    },
+    {
+      "kind": "oci_registry.image_manifest",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": {
+          "org.opencontainers.image.version": "1.0.1"
+        },
+        "architecture": "amd64",
+        "artifact_type": "",
+        "collector_instance_id": "oci-conformance-test",
+        "config": {
+          "artifact_type": "",
+          "digest": "sha256:1585a35476a306312d0934fc9e7de9b3bbc20c87fead361d8dbbdec2e06c04fe",
+          "media_type": "application/vnd.oci.image.config.v1+json",
+          "size_bytes": 280
+        },
+        "config_labels": {
+          "org.opencontainers.image.revision": "0123456789abcdef0123456789abcdef01234567",
+          "org.opencontainers.image.source": "https://git.example.test/example/app"
+        },
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481"
+        ],
+        "created": "2026-06-19T00:00:00Z",
+        "descriptor_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "digest": "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "layers": [
+          {
+            "artifact_type": "",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "media_type": "application/vnd.oci.image.layer.v1.tar+gzip",
+            "size_bytes": 1024
+          }
+        ],
+        "media_type": "application/vnd.oci.image.manifest.v1+json",
+        "os": "linux",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 461,
+        "source_repository": "https://git.example.test/example/app",
+        "source_revision": "0123456789abcdef0123456789abcdef01234567",
+        "source_tag": "v1-computed"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-descriptor://oci-registry.example.test/artifactory/api/docker/docker-local/team/app@sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481"
+    },
+    {
+      "kind": "oci_registry.image_referrer",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "annotations": null,
+        "artifact_type": "application/vnd.in-toto+json",
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+          "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "provider": "jfrog",
+        "referrer_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "referrer_media_type": "application/vnd.oci.image.manifest.v1+json",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "size_bytes": 256,
+        "source_api_path": "/v2/<repository>/referrers/<digest>",
+        "subject_digest": "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "subject_media_type": "application/vnd.oci.image.index.v1+json"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "97cfad6c28690ec7d930706ac9e46ab7d4288b286ea6f0d776983a1077f19bae",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b->sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "97cfad6c28690ec7d930706ac9e46ab7d4288b286ea6f0d776983a1077f19bae"
+    },
+    {
+      "kind": "oci_registry.image_tag_observation",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b"
+        ],
+        "identity_strength": "weak_tag",
+        "media_type": "application/vnd.oci.image.index.v1+json",
+        "mutated": false,
+        "previous_digest": "",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "resolved_digest": "sha256:eb6bb4d9e6763e6f61a0f42656ac522ec3bb5fda3a52b6ff2e3432d3acbfdc7b",
+        "tag": "v1-index"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "6add41057b69fad4e408f83da00a131ba59763c9d8a606d48b14753c96b07e5f",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app#v1-index",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "6add41057b69fad4e408f83da00a131ba59763c9d8a606d48b14753c96b07e5f"
+    },
+    {
+      "kind": "oci_registry.image_tag_observation",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481"
+        ],
+        "identity_strength": "weak_tag",
+        "media_type": "application/vnd.oci.image.manifest.v1+json",
+        "mutated": false,
+        "previous_digest": "",
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "resolved_digest": "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "tag": "v1-computed"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "710c3994e2375b477a61770edcae6e2952089fa6c66928670ffb3dee31bed8dc",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app#v1-computed",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "710c3994e2375b477a61770edcae6e2952089fa6c66928670ffb3dee31bed8dc"
+    },
+    {
+      "kind": "oci_registry.repository",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "auth_mode": "anonymous",
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app"
+        ],
+        "provider": "jfrog",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "visibility": "private"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app"
+    },
+    {
+      "kind": "oci_registry.warning",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "oci-conformance-test",
+        "correlation_anchors": [
+          "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+          "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481"
+        ],
+        "digest": "sha256:23a033d5254a582ea677d6d4cada3fb92eea5586b822694ce97cc1836392c481",
+        "message": "v1-computed",
+        "provider": "jfrog",
+        "referrers_state": "",
+        "registry": "oci-registry.example.test/artifactory/api/docker/docker-local",
+        "repository": "team/app",
+        "repository_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "severity": "info",
+        "warning_code": "computed_manifest_digest",
+        "warning_key": "computed_manifest_digest:v1-computed"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "c5fdc46b9259f4d78e127f057131862b50f9f994d969decdb7f894c01de944de",
+        "generation_id": "canonical-generation-9d781374e2fda673",
+        "record_id": "computed_manifest_digest:v1-computed",
+        "scope_id": "oci-registry://oci-registry.example.test/artifactory/api/docker/docker-local/team/app",
+        "source_system": "oci_registry",
+        "uri": "https://oci-registry.example.test/artifactory/api/docker/docker-local/v2/team/app"
+      },
+      "stable_key": "c5fdc46b9259f4d78e127f057131862b50f9f994d969decdb7f894c01de944de"
+    }
+  ],
+  "generation": {
+    "freshness_hint": "c9dfde771923a7120fa391f9bc6702d3c782b64943e54e1af9f1a0644eb99374",
+    "id": "canonical-generation-9d781374e2fda673",
+    "observed_at": "2000-01-01T00:00:00Z"
+  },
+  "protocol_version": "collector-sdk/v1alpha1",
+  "state": "complete",
+  "statuses": [
+    {
+      "class": "complete",
+      "fact_count": 10
+    }
+  ]
+}

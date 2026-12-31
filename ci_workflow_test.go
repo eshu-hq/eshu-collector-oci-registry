@@ -80,7 +80,7 @@ func TestCIWorkflowKeepsWrapperShape(t *testing.T) {
 	if !ok {
 		t.Fatal("ci.yml has no go-ci job")
 	}
-	if call.Uses != "eshu-hq/.github/.github/workflows/go-collector-ci.yml@84ec542767d3c917279e78f09f7a8b15092ce055" {
+	if call.Uses != "eshu-hq/.github/.github/workflows/go-collector-ci.yml@343f038577d14aee2ea588ee4b85827cc0467a9c" {
 		t.Errorf("go-ci uses %q, want the reviewed v3 SHA pin", call.Uses)
 	}
 	raw, err := os.ReadFile(".github/workflows/ci.yml")
@@ -188,7 +188,7 @@ func TestChangesDefinesFixtureAndMiscClasses(t *testing.T) {
 		t.Fatal("ci.yml has no misc class")
 	}
 	misc := text[miscIdx:]
-	for _, entry := range []string{"manifest.yaml", "grant.example.json", "config.example.yaml", "**/*.json", "**/*.sh", "Dockerfile"} {
+	for _, entry := range []string{"testdata/**", "manifest.yaml", "grant.example.json", "config.example.yaml", "**/*.json", "**/*.sh", "Dockerfile"} {
 		if !strings.Contains(misc, "'!"+entry+"'") {
 			t.Errorf("misc class does not negate %q: a narrow-lane PR would also run the full lanes", entry)
 		}
@@ -203,6 +203,7 @@ func TestChangesDefinesFixtureAndMiscClasses(t *testing.T) {
 var expectedRunInputs = map[string]string{
 	"run-lint":        "${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}",
 	"run-test":        "${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.shell == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}",
+	"run-conformance": "${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.deps == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}",
 	"run-race":        "${{ github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.misc == 'true' || needs.changes.outputs.workflows == 'true' }}",
 	"run-shell":       "${{ github.event_name != 'pull_request' || needs.changes.outputs.shell == 'true' }}",
 	"run-image":       "${{ github.event_name != 'pull_request' || needs.changes.outputs.image == 'true' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' }}",
@@ -238,6 +239,9 @@ func runInputProblems(with map[string]any) []string {
 	}
 	if cmd := get("boundary-command"); !strings.Contains(cmd, "TestImportBoundaryRejectsCoreAndCrossCollectorImports") {
 		problems = append(problems, "boundary-command runs no import-boundary gate")
+	}
+	if cmd := get("conformance-command"); !strings.Contains(cmd, "TestProducerFixtureConformance") {
+		problems = append(problems, "conformance-command runs no producer-fixture conformance gate")
 	}
 	if cmd := get("image-command"); !strings.Contains(cmd, "seed") || !strings.Contains(cmd, "sha256") || !strings.Contains(cmd, "FROM") {
 		problems = append(problems, "image-command skips the seed contract or digest pins")

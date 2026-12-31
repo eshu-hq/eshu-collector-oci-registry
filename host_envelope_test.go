@@ -11,7 +11,7 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
-// TestResolveTargetAcceptsTopLevelLimitsEnvelope is the issue #9 repro: the
+// TestResolveTargetAcceptsTopLevelLimitsEnvelope proves that the
 // component-extension host forwards the activation config subtree verbatim,
 // so a {"targets":[...]} activation whose config carries a top-level limits
 // object must resolve instead of failing terminal invalid_config.
@@ -145,7 +145,7 @@ func TestResolveTargetRejectsUnknownEnvelopeKey(t *testing.T) {
 	}
 }
 
-// TestHandleServesClaimWithHostEnvelope proves the end-to-end issue #9 repro:
+// TestHandleServesClaimWithHostEnvelope proves end-to-end that
 // an SDK request whose config carries the host limits envelope serves the
 // claim instead of returning terminal invalid_config with zero source
 // latency.
