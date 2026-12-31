@@ -5,6 +5,7 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -127,6 +128,20 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 			_, _ = w.Write([]byte(`{"repositories":[{"repositoryName":"team/api"},{"repositoryName":"team/worker"}]}`))
 		case "AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken":
 			_, _ = w.Write([]byte(ecrSuccessBody(t)))
+		case "AmazonEC2ContainerRegistry_V20150921.DescribeImages":
+			var req struct {
+				RepositoryName string `json:"repositoryName"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.RepositoryName {
+			case "team/api":
+				_, _ = w.Write([]byte(`{"imageDetails":[{"imageTags":["v1-oci"],"imagePushedAt":1700000001},{"imageTags":["v2-docker"],"imagePushedAt":1700000002},{"imageTags":["v3-oci-index"],"imagePushedAt":1700000003},{"imageTags":["v4-docker-list"],"imagePushedAt":1700000004},{"imageTags":["v5-oci-index-generic-ct"],"imagePushedAt":1700000005}]}`))
+			case "team/worker":
+				_, _ = w.Write([]byte(`{"imageDetails":[{"imageTags":["v1.0.0"],"imagePushedAt":1700000001},{"imageTags":["latest"],"imagePushedAt":1700000002}]}`))
+			default:
+				t.Errorf("unexpected DescribeImages repository %q", req.RepositoryName)
+				w.WriteHeader(http.StatusNotFound)
+			}
 		default:
 			t.Errorf("unexpected X-Amz-Target %q", r.Header.Get("X-Amz-Target"))
 			w.WriteHeader(http.StatusBadRequest)
@@ -344,7 +359,7 @@ func TestHandleComputedManifestDigestWarningsPreservedWhereRequired(t *testing.T
 			t.Cleanup(distServer.Close)
 
 			if tc.needsECR {
-				ecrServer := fakeECR(t, http.StatusOK, ecrSuccessBody(t))
+				ecrServer := fakeECRWithImages(t, `{"imageDetails":[{"imageTags":["v1.0.0"],"imagePushedAt":1700000001}]}`)
 				pinAWSEnv(t, ecrServer.URL)
 			}
 
@@ -425,7 +440,7 @@ func TestHandlePrivateECRDigestMismatchFailsClosed(t *testing.T) {
 			}))
 			t.Cleanup(distServer.Close)
 
-			ecrServer := fakeECR(t, http.StatusOK, ecrSuccessBody(t))
+			ecrServer := fakeECRWithImages(t, `{"imageDetails":[{"imageTags":["v1.0.0"],"imagePushedAt":1700000001}]}`)
 			pinAWSEnv(t, ecrServer.URL)
 
 			cfg := map[string]any{
