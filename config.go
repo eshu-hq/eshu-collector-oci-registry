@@ -32,9 +32,10 @@ type assumeRoleJSON struct {
 	ExternalID string `json:"external_id"`
 }
 
-// targetJSON is one repository target in the activation config. It keeps the
-// in-tree wire shape (ESHU_OCI_REGISTRY_TARGETS_JSON entries) so activations
-// move unchanged: secrets travel by environment reference, never inline.
+// targetJSON is one repository target in the activation config. It preserves
+// the canonical wire shape (ESHU_OCI_REGISTRY_TARGETS_JSON entries) so
+// activations migrate unchanged: secrets travel by environment reference,
+// never inline.
 type targetJSON struct {
 	Provider        string          `json:"provider"`
 	Registry        string          `json:"registry"`

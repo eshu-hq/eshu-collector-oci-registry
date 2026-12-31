@@ -136,7 +136,7 @@ func parityLiveSource(t *testing.T) *Source {
 			tags:     []string{"v2", "v1"},
 			manifest: manifest(),
 		},
-		// Keep byte-identical with the in-tree pack: the error text feeds
+		// Keep byte-identical with the canonical parity fixture: the error text feeds
 		// the warning message and therefore its stable key.
 		referrersErr: errors.New("referrers API not supported by this registry"),
 	}

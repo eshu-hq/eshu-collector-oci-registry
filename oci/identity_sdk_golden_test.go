@@ -10,10 +10,10 @@ import (
 	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
 )
 
-// sdkGoldenDigests were produced by the in-tree facts.StableID in eshu-hq/eshu
-// (origin/main ce050339cf). The ids are persisted graph identity: a mismatch
-// means the shared identity.StableID no longer keys facts the way the in-tree
-// collector does, which would re-key evidence at cutover.
+// sdkGoldenDigests pin the reference StableID digests expected by Eshu core.
+// These IDs are persisted graph identity: a mismatch means the shared
+// identity.StableID no longer keys facts consistently, which would re-key
+// persisted evidence.
 var sdkGoldenDigests = map[string]string{
 	"record":       "19bec387809f7309be9954f200f78fca1d0e5856c4adf794d449a20f8689a036",
 	"transition":   "7ceaf0d4bcdd520700500799a549980b4f7379c28026e3e83b13e9fbfccb68b9",
@@ -51,9 +51,9 @@ func sdkGoldenInputs() map[string]sdkGoldenInput {
 	}
 }
 
-// TestSharedStableIDMatchesInTreeDigests pins identity.StableID, which every
-// fact envelope here keys through, to the in-tree digests.
-func TestSharedStableIDMatchesInTreeDigests(t *testing.T) {
+// TestSharedStableIDMatchesReferenceDigests pins identity.StableID, which
+// every fact envelope here keys through, to the reference digests.
+func TestSharedStableIDMatchesReferenceDigests(t *testing.T) {
 	t.Parallel()
 
 	inputs := sdkGoldenInputs()

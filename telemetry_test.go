@@ -244,7 +244,8 @@ func assertTraceCorrelatedLogs(t *testing.T, raw, hostTraceID string, claimSpan,
 	}
 }
 
-// TestPostTelemetryByteCapDropsTelemetryAndPreservesFacts proves Trap #1:
+// TestPostTelemetryByteCapDropsTelemetryAndPreservesFacts proves the
+// post-telemetry byte-cap invariant:
 // when attaching Result.Telemetry pushes the encoded wire JSON over
 // MaxResultBytes, Result.Telemetry is dropped to nil with a bounded canonical
 // WARN log while every collected fact and cursor update survives.

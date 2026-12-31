@@ -5,14 +5,14 @@
 # process exports; their values never appear here, in facts, in logs, or in
 # statuses.
 #
-# Cutover identity. When this activation replaces the in-tree OCI registry
-# collector, the claim the coordinator plans must equal the in-tree one, or
-# every stable fact key changes:
-#   host.scope.id        = the in-tree target's scope_id
+# Migration identity. When replacing a built-in OCI registry collector
+# activation, the claim the coordinator plans must preserve the original
+# identity or every stable fact key changes:
+#   host.scope.id        = the target's scope_id
 #                          (oci-registry://<registry>/<repository>)
 #   host.scope.kind      = container_registry_repository
-#   host.sourceSystem    = the in-tree source system (oci_registry)
-# The generation id is claim-owned: reuse the in-tree generation on retry so
+#   host.sourceSystem    = the source system (oci_registry)
+# The generation id is claim-owned: reuse the existing generation on retry so
 # redelivery stays idempotent.
 host:
   # Source system recorded on every fact. Match the claim the coordinator plans.

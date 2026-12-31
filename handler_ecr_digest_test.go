@@ -58,7 +58,7 @@ func TestHandleMultiRepoECRScanEmitsZeroComputedManifestDigestWarnings(t *testin
 	)
 
 	// The api indexes share two real, content-addressed platform children,
-	// which the runtime fetches by digest once per scan (#49).
+	// which the runtime fetches by digest once per scan.
 	amd64Body, amd64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgWorker, layerAPI1)
 	arm64Body, arm64Digest := marshaledManifestWithMediaType(t, oci.MediaTypeOCIImageManifest, cfgAPI1, layerWorker)
 

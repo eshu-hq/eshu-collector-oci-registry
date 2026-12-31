@@ -23,7 +23,8 @@ import (
 
 type sdktraceReadOnlySpan = sdktrace.ReadOnlySpan
 
-// TestCancelSafeCollectAndShutdownPreservesMetrics proves Trap #2: even when
+// TestCancelSafeCollectAndShutdownPreservesMetrics proves the cancel-safe
+// telemetry flush invariant: even when
 // the request context is canceled, context.WithoutCancel preserves recorded
 // metrics through CollectTelemetry and flushes spans through Shutdown.
 func TestCancelSafeCollectAndShutdownPreservesMetrics(t *testing.T) {
@@ -122,7 +123,8 @@ func (c *cancelAfterReferrersClient) ListReferrers(ctx context.Context, repo, di
 	return resp, err
 }
 
-// TestFailurePathsMarkSpansErrorAndRecordMetrics proves Trap #5 across
+// TestFailurePathsMarkSpansErrorAndRecordMetrics proves that failure paths
+// mark spans Error and record live metrics across
 // config failure, registry HTTP failure, budget exhaustion, and spent deadline.
 func TestFailurePathsMarkSpansErrorAndRecordMetrics(t *testing.T) {
 	t.Parallel()
@@ -227,7 +229,8 @@ func TestFailurePathsMarkSpansErrorAndRecordMetrics(t *testing.T) {
 	}
 }
 
-// TestClosedSetAllowlistsCollapseUnknownAndHostileValues proves Trap #4:
+// TestClosedSetAllowlistsCollapseUnknownAndHostileValues proves the
+// bounded-cardinality allowlist invariant:
 // every closed-set normalizer collapses unknown or hostile strings to a fixed
 // closed token.
 func TestClosedSetAllowlistsCollapseUnknownAndHostileValues(t *testing.T) {

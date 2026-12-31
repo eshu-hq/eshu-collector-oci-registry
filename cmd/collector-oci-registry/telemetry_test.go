@@ -139,10 +139,11 @@ func TestRunClaimExtractsW3CTraceContextFromRequestAndEnvFallback(t *testing.T) 
 	})
 }
 
-// TestSecretCanaryZeroRawEchoOnStderrAndStdout proves Trap #6: hostile
-// protocol_version, secret tokens in OTEL_EXPORTER_OTLP_ENDPOINT (both valid
-// and malformed URLs), hostile flags, hostile trace_context, and unreachable
-// OTLP endpoints NEVER echo secrets or non-JSON text to stderr or stdout.
+// TestSecretCanaryZeroRawEchoOnStderrAndStdout proves the zero-secret-echo
+// invariant: hostile protocol_version, secret tokens in
+// OTEL_EXPORTER_OTLP_ENDPOINT (both valid and malformed URLs), hostile flags,
+// hostile trace_context, and unreachable OTLP endpoints NEVER echo secrets or
+// non-JSON text to stderr or stdout.
 func TestSecretCanaryZeroRawEchoOnStderrAndStdout(t *testing.T) {
 	server := fakeRegistry(t)
 

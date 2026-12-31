@@ -47,8 +47,7 @@ const (
 // Failure describes one bounded claim failure: the class, detail, and
 // operation tokens are fixed vocabularies and never carry URLs, bodies, or
 // credentials. Classes reuse the core registry failure vocabulary so host
-// status surfaces stay consistent between the in-tree and extracted
-// collectors.
+// status surfaces stay consistent across collectors.
 type Failure struct {
 	Class      string
 	Detail     string

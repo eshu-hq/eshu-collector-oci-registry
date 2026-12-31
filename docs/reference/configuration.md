@@ -15,18 +15,27 @@ guessing.
 
 | Target key | What it does |
 | --- | --- |
-| `provider` | Registry flavour, for example `dockerhub`, `ecr`, or `ghcr` |
+| `provider` | Registry provider: `dockerhub`, `ecr`, `ghcr`, `harbor`, `jfrog`, `google_artifact_registry`, or `azure_container_registry` |
 | `registry`, `repository` | Registry host and repository path, for example `registry-1.docker.io` and `library/busybox`. On `ecr`, omitting `repository` enables account-wide repository discovery (`registry_id` + `region` or private ECR `registry` + `region`) |
+| `registry_host` | Registry host for `google_artifact_registry` (`*-docker.pkg.dev`) and `azure_container_registry` (`*.azurecr.io`), or fallback alias for `registry` when `registry` is blank (also overrides the ECR distribution host when set) |
+| `base_url` | Registry base URL for `harbor` (`https://` registry URL) and `jfrog` (Artifactory base URL, combined with `repository_key` to form `<base_url>/artifactory/api/docker/<repository_key>`) |
+| `repository_key` | Required for `jfrog` targets; Artifactory Docker/OCI repository key appended under `/artifactory/api/docker/<repository_key>` |
+| `region` | AWS region for `ecr` targets; required for account-wide ECR discovery and must match the region encoded in a private ECR host |
 | `registry_id` | Optional ECR-only 12-digit AWS account ID. On private ECR hosts (`*.dkr.ecr.<region>.amazonaws.com`), `registry_id`, when set, must equal the host's account ID (including single-repository targets); account-wide discovery derives `registry_id` from the private ECR host when blank |
 | `org` | Optional GHCR-only GitHub organization name (`provider: ghcr`, with `repository` omitted) that enables org-wide container-package discovery (`oci-registry://ghcr.io/<org>`) |
 | `api_base_url` | Optional GHCR-only GitHub REST API base URL override for org discovery (defaults to `https://api.github.com`; requires `https://` for non-loopback hosts) |
 | `scope_id` | Optional explicit scope ID; when set, must match the target's canonical derived scope (`oci-registry://<registry>/<repository>` for single-repo, `oci-registry://<registry>` for account-wide ECR discovery, `oci-registry://ghcr.io/<org>` for org-wide GHCR discovery) |
+| `references` | Optional list of explicit tags or digest references to scan instead of listing repository tags (trimmed and deduplicated; rejected on multi-repository discovery targets) |
 | `tag_limit` | Most tags to read per repository in one claim (default `20`, max `100`) |
 | `repository_limit` | Most repositories to discover in account-wide ECR or org-wide GHCR mode (default `500`, max `2000`) |
 | `assume_role` | Optional ECR-only cross-account AWS STS role config (`mode: central_assume_role`, `role_arn`, `external_id`); the IAM role account ID must match the target ECR account |
+| `aws_profile` | Optional AWS shared-config profile name passed to the AWS SDK credential loader on `ecr` targets |
+| `fencing_token` | Optional integer fencing token on the target config; during hosted claims, the claim's own `fencing_token` overrides this value on every emitted fact boundary |
 | `visibility`, `auth_mode` | Whether the repository is public or private, and how to log in (`anonymous`, `credentialed`, or `host_minted` on `ghcr` targets) |
 | `source_uri` | Required source address recorded on every fact; defaults to `oci://ghcr.io/<org>` on GHCR org-discovery targets, and fails fast when blank elsewhere |
 | `username_env`, `password_env`, `bearer_token_env` | Names of environment variables that hold the login, see below |
+| `tls_ca_cert_path` | Optional filesystem path to a PEM CA certificate bundle trusted in addition to the system root pool (for example a private or self-signed registry CA); rejected when `tls_insecure_skip_verify` is `true` |
+| `tls_insecure_skip_verify` | Boolean (`false` default) disabling TLS server certificate verification for this target; intended for local or test registries only and rejected when `tls_ca_cert_path` is also set |
 | `allow_empty_successor` | Leave it `false` unless an operator confirms an emptied repository is correct |
 | `limits.*` | Size and time caps for one claim, see below |
 
