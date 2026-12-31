@@ -63,13 +63,15 @@ worker's AWS credentials (or via `assume_role` with
 `mode: central_assume_role`, `role_arn`, and `external_id` for cross-account
 reads), so you don't wire those by hand. Private ECR targets
 (`*.dkr.ecr.<region>.amazonaws.com`) require `ecr:GetAuthorizationToken`
-for OCI Distribution login and `ecr:DescribeRepositories` when using
-account-wide repository discovery; `oci/ecr.ManifestDigestClient` wraps
-OCI Distribution `GetManifest` to canonicalize content-addressed SHA-256
+for OCI Distribution login, `ecr:DescribeImages` for recency-ordered
+(`imagePushedAt` descending) tag selection under bounded `tag_limit`
+windows, and `ecr:DescribeRepositories` when using account-wide
+repository discovery; `oci/ecr.ManifestDigestClient` also wraps OCI
+Distribution `GetManifest` to canonicalize content-addressed SHA-256
 manifest and index digests locally when ECR omits
-`Docker-Content-Digest`, requiring no additional AWS IAM permissions.
+`Docker-Content-Digest`.
 `public.ecr.aws` and custom/proxy hosts use OCI Distribution directly
-without the private-ECR digest wrapper. For GitHub Container Registry
+without the private-ECR wrapper. For GitHub Container Registry
 (`provider: ghcr`), use either `auth_mode: host_minted` (which spends
 the host-injected `host_github_app_token` after verifying its `scope_id`,
 cannot be combined with static credential env keys, and fails closed

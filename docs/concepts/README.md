@@ -20,12 +20,15 @@ Artifactory, Harbor, Google Artifact Registry, and Azure Container
 Registry. Small per-registry adapters translate addresses and logins,
 and the scan itself stays shared, so a fix lands once. On private
 Amazon ECR hosts (`*.dkr.ecr.<region>.amazonaws.com`), the
-`oci/ecr.ManifestDigestClient` wrapper wraps OCI Distribution
+`oci/ecr.ManifestDigestClient` wrapper routes `ListTags` through
+`ecr:DescribeImages` (ordered by `imagePushedAt` descending so tight
+`tag_limit` caps keep recently pushed tags) and wraps OCI Distribution
 `GetManifest` to canonicalize content-addressed SHA-256 manifest and
-index digests locally when ECR omits `Docker-Content-Digest` (and
-verifies digest integrity fail-closed), requiring no extra AWS IAM
-permissions beyond `ecr:GetAuthorizationToken` and optional
-`ecr:DescribeRepositories`. `public.ecr.aws`, custom/proxy hosts, and
+index digests locally when ECR omits `Docker-Content-Digest` (verifying
+digest integrity fail-closed). Private ECR targets therefore require
+`ecr:GetAuthorizationToken`, `ecr:DescribeImages` (for tag listing),
+read-only pull permissions, and optional `ecr:DescribeRepositories` for
+account-wide discovery. `public.ecr.aws`, custom/proxy hosts, and
 the other six registry flavours use OCI Distribution directly.
 
 ## The facts
