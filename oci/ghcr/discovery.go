@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/linkheader"
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
@@ -178,19 +178,10 @@ func parseAPIBaseURL(raw string) (*url.URL, error) {
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, fmt.Errorf("ghcr api_base_url must not include query or fragment")
 	}
-	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+	if parsed.Scheme == "http" && !oci.IsLoopbackHost(parsed.Hostname()) {
 		return nil, fmt.Errorf("ghcr api_base_url must use https for non-loopback hosts")
 	}
 	return parsed, nil
-}
-
-func isLoopbackHost(host string) bool {
-	host = strings.TrimSpace(host)
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func resolveDiscoveryToken(cfg DiscoverConfig) string {

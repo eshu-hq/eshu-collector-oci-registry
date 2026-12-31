@@ -5,7 +5,6 @@ package runtime
 
 import (
 	"fmt"
-	"net"
 	"regexp"
 	"strings"
 	"time"
@@ -406,19 +405,10 @@ func validateGHCRAPIBaseURL(raw string) error {
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
 		return fmt.Errorf("ghcr api_base_url must not include query or fragment")
 	}
-	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+	if parsed.Scheme == "http" && !oci.IsLoopbackHost(parsed.Hostname()) {
 		return fmt.Errorf("ghcr api_base_url must use https for non-loopback hosts")
 	}
 	return nil
-}
-
-func isLoopbackHost(host string) bool {
-	host = strings.TrimSpace(host)
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // ScopeID returns the stable scope ID for the target: the normalized

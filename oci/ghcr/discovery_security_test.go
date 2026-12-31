@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eshu-hq/eshu-collector-oci-registry/internal/regfail"
+	"github.com/eshu-hq/eshu-collector-oci-registry/oci"
 	"github.com/eshu-hq/eshu-sdk/collector/transport"
 )
 
@@ -169,13 +170,13 @@ func TestDiscoverOrgPackagesValidatesConfigAndBaseURL(t *testing.T) {
 
 	// Verify loopback hosts are permitted over plain HTTP for local tests.
 	for _, host := range []string{"127.0.0.1", "localhost", "LOCALHOST", "::1"} {
-		if !isLoopbackHost(host) {
-			t.Fatalf("isLoopbackHost(%q) = false, want true", host)
+		if !oci.IsLoopbackHost(host) {
+			t.Fatalf("oci.IsLoopbackHost(%q) = false, want true", host)
 		}
 	}
 	for _, host := range []string{"api.github.com", "10.0.0.1", "example.com", ""} {
-		if isLoopbackHost(host) {
-			t.Fatalf("isLoopbackHost(%q) = true, want false", host)
+		if oci.IsLoopbackHost(host) {
+			t.Fatalf("oci.IsLoopbackHost(%q) = true, want false", host)
 		}
 	}
 }

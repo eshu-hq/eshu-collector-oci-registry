@@ -127,3 +127,18 @@ func TestNormalizeDescriptorIdentityValidatesDigestAndMediaType(t *testing.T) {
 		t.Fatalf("NormalizeDescriptorIdentity(invalid media type) error = nil, want non-nil")
 	}
 }
+
+func TestIsLoopbackHost(t *testing.T) {
+	t.Parallel()
+
+	for _, host := range []string{"127.0.0.1", "127.0.0.2", "localhost", "LOCALHOST", " localhost ", "::1"} {
+		if !IsLoopbackHost(host) {
+			t.Fatalf("IsLoopbackHost(%q) = false, want true", host)
+		}
+	}
+	for _, host := range []string{"api.github.com", "10.0.0.1", "example.com", "localhost.example.com", "[::1]", ""} {
+		if IsLoopbackHost(host) {
+			t.Fatalf("IsLoopbackHost(%q) = true, want false", host)
+		}
+	}
+}
