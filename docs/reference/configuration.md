@@ -135,10 +135,10 @@ Exact versions from `go.mod`. Please don't substitute another SDK line.
 | Module | Version |
 | --- | --- |
 | Go | `1.26.12` |
-| `github.com/eshu-hq/eshu-sdk/collector` | `v0.6.1-0.20261231031356-9fb3a9305f32` |
+| `github.com/eshu-hq/eshu-sdk/collector` | `v0.6.1` |
 | `github.com/eshu-hq/eshu-sdk/factschema` | `v0.4.0` |
 | `github.com/eshu-hq/eshu-sdk/otel` | `v0.1.0` |
-| `github.com/eshu-hq/eshu-sdk/runtimecontract` | `v0.5.0` |
+| `github.com/eshu-hq/eshu-sdk/runtimecontract` | `v0.6.1` |
 | `github.com/aws/aws-sdk-go-v2` | `v1.51.1` (ECR login, AssumeRole, and repository discovery) |
 | `github.com/aws/aws-sdk-go-v2/config` | `v1.34.2` |
 | `github.com/aws/aws-sdk-go-v2/credentials` | `v1.22.2` |

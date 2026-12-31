@@ -5,6 +5,7 @@ package oci
 
 import (
 	"fmt"
+	"net"
 	"regexp"
 	"strings"
 
@@ -68,6 +69,17 @@ func NormalizeDescriptorIdentity(identity DescriptorIdentity) (NormalizedDescrip
 // host bytes untouched.
 func NormalizeRegistry(raw string) string {
 	return packageidentity.NormalizeRegistry(raw)
+}
+
+// IsLoopbackHost reports whether host is "localhost" (case-insensitive) or a
+// loopback IP literal such as 127.0.0.1 or ::1.
+func IsLoopbackHost(host string) bool {
+	host = strings.TrimSpace(host)
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func normalizeDigest(raw string) (string, error) {

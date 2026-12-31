@@ -132,9 +132,9 @@ for exact environment-variable rules and token-realm boundaries.
   nothing in this tree references it outside this list.
 
 Exact pins live in [configuration](docs/reference/configuration.md). Short
-version: `github.com/eshu-hq/eshu-sdk/collector v0.6.1-0.20261231031356-9fb3a9305f32`,
+version: `github.com/eshu-hq/eshu-sdk/collector v0.6.1`,
 `github.com/eshu-hq/eshu-sdk/otel v0.1.0`,
-`github.com/eshu-hq/eshu-sdk/runtimecontract v0.5.0`, and
+`github.com/eshu-hq/eshu-sdk/runtimecontract v0.6.1`, and
 `github.com/eshu-hq/eshu-sdk/factschema v0.4.0`, on Go `1.26.12`.
 
 ## Development
