@@ -86,6 +86,9 @@ func TestManifestReleaseProvenance(t *testing.T) {
 		if !digestPattern.MatchString(artifact.Image) {
 			t.Fatalf("artifact image %q is not digest-pinned with @sha256:[0-9a-f]{64}", artifact.Image)
 		}
+		if strings.HasSuffix(artifact.Image, "@sha256:"+strings.Repeat("0", 64)) {
+			t.Fatalf("artifact image %q still carries the all-zero placeholder digest", artifact.Image)
+		}
 		if strings.Contains(artifact.Image, ":latest") {
 			t.Fatalf("artifact image %q uses a mutable tag", artifact.Image)
 		}
