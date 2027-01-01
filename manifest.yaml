@@ -18,7 +18,7 @@ spec:
     adapter: process
   artifacts:
     - platform: linux/amd64
-      image: ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      image: ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:1f88fc0d44ac680b576d7fe648567732a9389f47c6b390e508d7ababf19218ee
   emittedFacts:
     - kind: oci_registry.repository
       payloadSchemaRef: oci_registry.repository
