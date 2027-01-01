@@ -200,6 +200,28 @@ func hasFindingCode(report sdkconformance.Report, want sdkconformance.FindingCod
 	return false
 }
 
+// ociCoreFacts authorizes the seven core-owned oci_registry kinds against the
+// reducer phase the shipped manifest declares.
+func ociCoreFacts(manifest sdkconformance.Manifest) *sdkconformance.CoreFactContext {
+	facts := make([]sdkconformance.CoreFactAuthorization, 0, len(FactKinds()))
+	for _, kind := range FactKinds() {
+		facts = append(facts, sdkconformance.CoreFactAuthorization{
+			Kind: kind,
+			Emissions: []sdkconformance.CoreFactEmission{{
+				CollectorKind:  CollectorKind,
+				SchemaVersions: []string{SchemaVersion},
+			}},
+			ReducerPhases:    []string{reducerConsumerPhase},
+			PayloadSchemaRef: kind,
+		})
+	}
+	return &sdkconformance.CoreFactContext{
+		ComponentID:      manifest.Metadata.ID,
+		ComponentVersion: manifest.Metadata.Version,
+		Facts:            facts,
+	}
+}
+
 // TestEndToEndConformanceValidatesAllSevenFactKinds runs Handler.Handle against
 // a deterministic local OCI Distribution HTTP server via the real provider
 // factory, verifies all seven declared oci_registry.* fact kinds are emitted,
@@ -271,11 +293,15 @@ func TestEndToEndConformanceValidatesAllSevenFactKinds(t *testing.T) {
 	manifest := loadManifest(t)
 	schemas := conformancePayloadSchemas(t, manifest)
 
+	coreFacts := ociCoreFacts(manifest)
+	reserved := FactKinds()
 	report := sdkconformance.Run(sdkconformance.Request{
-		Manifest:       manifest,
-		Fixtures:       []sdk.Result{result},
-		Mode:           sdkconformance.ModeFixture,
-		PayloadSchemas: schemas,
+		Manifest:          manifest,
+		Fixtures:          []sdk.Result{result},
+		Mode:              sdkconformance.ModeFixture,
+		PayloadSchemas:    schemas,
+		CoreFacts:         coreFacts,
+		ReservedFactKinds: reserved,
 	})
 	if !report.OK() {
 		t.Fatalf("conformance.Run(ModeFixture) failed: status=%q findings=%+v", report.Status, report.Findings)
@@ -290,7 +316,6 @@ func TestEndToEndConformanceValidatesAllSevenFactKinds(t *testing.T) {
 	t.Run("reserved core kinds fail closed without CoreFacts and pass with trusted CoreFacts", func(t *testing.T) {
 		t.Parallel()
 
-		reserved := FactKinds()
 		unauthed := sdkconformance.Run(sdkconformance.Request{
 			Manifest:          manifest,
 			Fixtures:          []sdk.Result{result},
@@ -303,32 +328,13 @@ func TestEndToEndConformanceValidatesAllSevenFactKinds(t *testing.T) {
 				unauthed.Status, unauthed.Findings, sdkconformance.FindingManifestInvalid)
 		}
 
-		const trustedPhase = "oci_registry:materialization"
-		authManifest := manifest
-		authManifest.Spec.ConsumerContracts.Reducer.Phases = []string{trustedPhase}
-		authFacts := make([]sdkconformance.CoreFactAuthorization, 0, len(reserved))
-		for _, kind := range reserved {
-			authFacts = append(authFacts, sdkconformance.CoreFactAuthorization{
-				Kind: kind,
-				Emissions: []sdkconformance.CoreFactEmission{{
-					CollectorKind:  CollectorKind,
-					SchemaVersions: []string{SchemaVersion},
-				}},
-				ReducerPhases:    []string{trustedPhase},
-				PayloadSchemaRef: kind,
-			})
-		}
 		authed := sdkconformance.Run(sdkconformance.Request{
-			Manifest:          authManifest,
+			Manifest:          manifest,
 			Fixtures:          []sdk.Result{result},
 			Mode:              sdkconformance.ModeFixture,
 			ReservedFactKinds: reserved,
 			PayloadSchemas:    schemas,
-			CoreFacts: &sdkconformance.CoreFactContext{
-				ComponentID:      manifest.Metadata.ID,
-				ComponentVersion: manifest.Metadata.Version,
-				Facts:            authFacts,
-			},
+			CoreFacts:         coreFacts,
 		})
 		if !authed.OK() {
 			t.Fatalf("conformance.Run with trusted CoreFacts failed: status=%q findings=%+v",
@@ -352,10 +358,12 @@ func TestEndToEndConformanceValidatesAllSevenFactKinds(t *testing.T) {
 			t.Fatal("could not locate oci_registry.image_manifest fact to mutate")
 		}
 		negReport := sdkconformance.Run(sdkconformance.Request{
-			Manifest:       manifest,
-			Fixtures:       []sdk.Result{bad},
-			Mode:           sdkconformance.ModeFixture,
-			PayloadSchemas: schemas,
+			Manifest:          manifest,
+			Fixtures:          []sdk.Result{bad},
+			Mode:              sdkconformance.ModeFixture,
+			PayloadSchemas:    schemas,
+			CoreFacts:         coreFacts,
+			ReservedFactKinds: reserved,
 		})
 		if negReport.OK() || !hasFindingCode(negReport, sdkconformance.FindingPayloadSchemaInvalid) {
 			t.Fatalf("mutated payload report: status=%q findings=%+v, want %q",
@@ -369,10 +377,12 @@ func TestEndToEndConformanceValidatesAllSevenFactKinds(t *testing.T) {
 		badProto := cloneSDKResult(t, result)
 		badProto.ProtocolVersion = "collector-sdk/v999alpha1"
 		protoReport := sdkconformance.Run(sdkconformance.Request{
-			Manifest:       manifest,
-			Fixtures:       []sdk.Result{badProto},
-			Mode:           sdkconformance.ModeFixture,
-			PayloadSchemas: schemas,
+			Manifest:          manifest,
+			Fixtures:          []sdk.Result{badProto},
+			Mode:              sdkconformance.ModeFixture,
+			PayloadSchemas:    schemas,
+			CoreFacts:         coreFacts,
+			ReservedFactKinds: reserved,
 		})
 		if protoReport.OK() || !hasFindingCode(protoReport, sdkconformance.FindingFixtureContractFailed) {
 			t.Fatalf("unsupported protocol report: status=%q findings=%+v, want %q",
