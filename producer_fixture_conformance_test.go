@@ -132,9 +132,11 @@ func TestProducerFixtureConformance(t *testing.T) {
 
 	opts := sdkconformance.VerifyProducerFixtureOptions{
 		ProducerFixtureOptions: sdkconformance.ProducerFixtureOptions{
-			PayloadSchemas: schemas,
-			Contract:       &contract,
-			Manifest:       &manifest,
+			PayloadSchemas:    schemas,
+			Contract:          &contract,
+			Manifest:          &manifest,
+			CoreFacts:         ociCoreFacts(manifest),
+			ReservedFactKinds: FactKinds(),
 			HostRewrites: map[string]string{
 				server.URL:                       producerPlaceholderURL,
 				"https://github.com/example/app": "https://git.example.test/example/app",

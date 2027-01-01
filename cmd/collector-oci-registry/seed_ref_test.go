@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,10 +21,16 @@ import (
 
 var digest64 = strings.Repeat("ab12", 16)
 
-// placeholderRef is the artifact image line value the repository manifest
-// carries.
-const placeholderRef = "ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:" +
-	"0000000000000000000000000000000000000000000000000000000000000000"
+var embeddedImageLine = regexp.MustCompile(`(?m)^(\s*image:\s*)(\S+)$`)
+
+func embeddedImageRef(t *testing.T) string {
+	t.Helper()
+	match := embeddedImageLine.FindSubmatch(collector.ManifestYAML)
+	if len(match) != 3 {
+		t.Fatal("artifact image line was not found in the embedded manifest")
+	}
+	return string(match[2])
+}
 
 // hostileRefs must each exit non-zero and write nothing. They carry
 // characters that mean something to YAML, to a regexp replacement template, or
@@ -108,15 +115,16 @@ func TestSeedRejectsHostileRefsAndWritesNothing(t *testing.T) {
 func TestSeedStampsValidRefsByteExactly(t *testing.T) {
 	t.Parallel()
 
+	currentRef := embeddedImageRef(t)
 	for name, ref := range map[string]string{
 		"registry with port": "registry.example:5000/team/collector@sha256:" + digest64,
 		"single segment":     "collector@sha256:" + digest64,
 		"ghcr nested":        "ghcr.io/eshu-hq/eshu-collector-oci-registry@sha256:" + digest64,
 		"separators":         "reg.example/a_b/c-d.e@sha256:" + digest64,
 	} {
-		want := bytes.Replace(collector.ManifestYAML, []byte(placeholderRef), []byte(ref), 1)
+		want := bytes.Replace(collector.ManifestYAML, []byte(currentRef), []byte(ref), 1)
 		if bytes.Equal(want, collector.ManifestYAML) {
-			t.Fatal("the placeholder image line was not found in the embedded manifest")
+			t.Fatal("the embedded image line was not replaced")
 		}
 		for _, tc := range []struct{ via, flagRef, envRef string }{
 			{"flag", ref, ""},

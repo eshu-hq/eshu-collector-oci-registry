@@ -4,7 +4,7 @@ metadata:
   id: dev.eshu.collector.oci-registry
   name: OCI registry collector
   publisher: eshu-hq
-  version: 0.4.0
+  version: 0.4.1
 spec:
   # >=0.1.1 rejects v0.1.0 (which fails closed on the host_scope_cursor
   # config key and cursor field) while admitting "dev" builds and the next
@@ -62,6 +62,13 @@ spec:
         - 1.0.0
       sourceConfidence:
         - reported
+  consumerContracts:
+    reducer:
+      # Derived from eshu-hq/eshu specs/fact-kind-registry.v1.yaml
+      # (families.oci_registry, reducer_domain: container_image_identity for all
+      # seven oci_registry.* kinds including oci_registry.warning; Refs eshu#13816).
+      phases:
+        - container_image_identity
   telemetry:
     # Live bounded OTEL metrics emitted under this prefix are relayed in
     # collector.Result.Telemetry. See docs/reference/telemetry.md.

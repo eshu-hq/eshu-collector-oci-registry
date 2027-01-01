@@ -26,7 +26,7 @@ func bootstrapTestTelemetry(t *testing.T, tc *sdk.TraceContext) (context.Context
 	var logBuf bytes.Buffer
 	ctx, rt, err := sdkotel.BootstrapCollector(context.Background(), sdkotel.CollectorConfig{
 		ServiceName:            "eshu-collector-oci-registry",
-		ServiceVersion:         "0.4.0",
+		ServiceVersion:         "0.4.1",
 		Component:              "collector",
 		RuntimeRole:            "collector",
 		LogWriter:              &logBuf,
