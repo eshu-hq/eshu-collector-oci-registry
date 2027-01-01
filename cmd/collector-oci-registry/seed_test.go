@@ -132,8 +132,8 @@ func TestSDKManifestForStampsOnlyADigestPinnedImage(t *testing.T) {
 	if !bytes.Contains(got, []byte("image: "+goodImage+"\n")) {
 		t.Fatalf("stamped manifest lacks the image:\n%s", got)
 	}
-	if bytes.Contains(got, []byte("sha256:"+strings.Repeat("0", 64))) {
-		t.Fatal("the placeholder digest survived stamping")
+	if prev := embeddedImageRef(t); prev != goodImage && bytes.Contains(got, []byte(prev)) {
+		t.Fatal("the previous embedded digest survived stamping")
 	}
 	if len(got) <= len(collector.ManifestYAML)-200 {
 		t.Fatal("stamping must not drop manifest lines")

@@ -31,13 +31,41 @@ func loadManifest(t *testing.T) sdkconformance.Manifest {
 
 var digestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
+// reducerConsumerPhase matches eshu-hq/eshu specs/fact-kind-registry.v1.yaml
+// (families.oci_registry, reducer_domain: container_image_identity for all
+// seven oci_registry.* kinds including oci_registry.warning; Refs eshu#13816).
 const reducerConsumerPhase = "container_image_identity"
 
-// TestManifestReleaseProvenance proves releases are reproducible and the
-// component manifest is valid: every artifact is digest-pinned, the manifest
-// carries the supported core range and wire protocol, every emitted fact
-// family is versioned with declared confidence, and the reducer consumer
-// contract names the core phase that materializes these facts.
+// TestDigestPatternRejectsMalformedImageRefs pins both sides of digestPattern:
+// valid lowercase 64-hex digests match while uppercase, short, long, non-hex,
+// and tag-only references fail.
+func TestDigestPatternRejectsMalformedImageRefs(t *testing.T) {
+	t.Parallel()
+
+	const repo = "ghcr.io/eshu-hq/eshu-collector-oci-registry"
+	valid := repo + "@sha256:" + strings.Repeat("a1", 32)
+	if !digestPattern.MatchString(valid) {
+		t.Fatalf("digestPattern rejected valid lowercase ref %q", valid)
+	}
+	for name, bad := range map[string]string{
+		"uppercase hex": repo + "@sha256:" + strings.Repeat("A1", 32),
+		"63 hex chars":  repo + "@sha256:" + strings.Repeat("a", 63),
+		"65 hex chars":  repo + "@sha256:" + strings.Repeat("a", 65),
+		"tag only":      repo + ":v0.4.1",
+		"non-hex char":  repo + "@sha256:" + strings.Repeat("g", 64),
+	} {
+		if digestPattern.MatchString(bad) {
+			t.Errorf("%s: digestPattern accepted malformed ref %q", name, bad)
+		}
+	}
+}
+
+// TestManifestReleaseProvenance proves the component manifest shape is valid:
+// every artifact matches lowercase @sha256:<64-hex> syntax (pre-tag prep may
+// carry the all-zero digest until the follow-up post-tag pin PR pins the
+// published GHCR digest), every emitted fact family is versioned with declared
+// confidence, and the reducer consumer contract names the core phase that
+// materializes these facts.
 func TestManifestReleaseProvenance(t *testing.T) {
 	t.Parallel()
 

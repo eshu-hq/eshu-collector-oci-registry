@@ -64,6 +64,9 @@ spec:
         - reported
   consumerContracts:
     reducer:
+      # Derived from eshu-hq/eshu specs/fact-kind-registry.v1.yaml
+      # (families.oci_registry, reducer_domain: container_image_identity for all
+      # seven oci_registry.* kinds including oci_registry.warning; Refs eshu#13816).
       phases:
         - container_image_identity
   telemetry:

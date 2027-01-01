@@ -200,8 +200,9 @@ func hasFindingCode(report sdkconformance.Report, want sdkconformance.FindingCod
 	return false
 }
 
-// ociCoreFacts authorizes the seven core-owned oci_registry kinds against the
-// reducer phase the shipped manifest declares.
+// ociCoreFacts authorizes the seven core-owned oci_registry kinds against
+// container_image_identity, matching eshu-hq/eshu specs/fact-kind-registry.v1.yaml
+// (families.oci_registry covers all seven kinds including oci_registry.warning).
 func ociCoreFacts(manifest sdkconformance.Manifest) *sdkconformance.CoreFactContext {
 	facts := make([]sdkconformance.CoreFactAuthorization, 0, len(FactKinds()))
 	for _, kind := range FactKinds() {
